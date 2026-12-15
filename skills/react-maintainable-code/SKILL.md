@@ -16,14 +16,14 @@ Follow them in new code **and** in edits; where the repo already differs, the re
 Run it from the repository under review; `<this-skill>` is this skill's directory:
 
 ```bash
-node <this-skill>/scripts/maintain.mjs                    # whole repo
-node <this-skill>/scripts/maintain.mjs --changed          # what you just edited
-node <this-skill>/scripts/maintain.mjs --staged           # index vs HEAD
-node <this-skill>/scripts/maintain.mjs --commit [ref]     # one commit vs its parent
-node <this-skill>/scripts/maintain.mjs --base origin/main # branch vs main
-node <this-skill>/scripts/maintain.mjs --pr 42            # GitHub PR via gh
-node <this-skill>/scripts/maintain.mjs --files a.tsx b.tsx
-node <this-skill>/scripts/maintain.mjs --json             # full data
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts                    # whole repo
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --changed          # what you just edited
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --staged           # index vs HEAD
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --commit [ref]     # one commit vs its parent
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --base origin/main # branch vs main
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --pr 42            # GitHub PR via gh
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --files a.tsx b.tsx
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --json             # full data
 ```
 
 Opt-in extras: `--effect-rules` adds the effect-anti-pattern rules when
@@ -379,7 +379,7 @@ prop now) unless the library must support older React.
 
 Run the loop first, then read the diff against rules the loop cannot check.
 
-- [ ] Ran the scope loop; every `FIX` item is resolved or justified, and `EXISTING` is mentioned only in touched code.
+- [ ] Ran the scope loop (`npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts`); every `FIX` item is resolved or justified, and `EXISTING` is mentioned only in touched code.
 - [ ] Checked all 13 rules, including the judgement items with no mechanical check (r2, r3, r4, r7, r12).
 - [ ] State is derived during render or lives in the smallest suitable home; props and state are valid variants; keys come from identity.
 - [ ] Effects only synchronise with an external system and clean up; refs are not read/written during render.

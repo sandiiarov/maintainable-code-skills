@@ -14,14 +14,14 @@ the repo's `node_modules`.
 Run from the repository under review; `<this-skill>` is this skill's directory:
 
 ```bash
-node <this-skill>/scripts/maintain.mjs                    # whole repo test files
-node <this-skill>/scripts/maintain.mjs --changed          # test files you edited
-node <this-skill>/scripts/maintain.mjs --staged
-node <this-skill>/scripts/maintain.mjs --commit [ref]
-node <this-skill>/scripts/maintain.mjs --base origin/main
-node <this-skill>/scripts/maintain.mjs --pr 42
-node <this-skill>/scripts/maintain.mjs --files src/user.test.ts
-node <this-skill>/scripts/maintain.mjs --json
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts                    # whole repo test files
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --changed          # test files you edited
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --staged
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --commit [ref]
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --base origin/main
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --pr 42
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --files src/user.test.ts
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --json
 ```
 
 It uses its own `references/lint.json` (TypeScript baseline + curated `vitest` plugin rules, applied
@@ -273,7 +273,7 @@ vi.spyOn(repo, "get");
 
 Run the loop first, then read the changed tests.
 
-- [ ] Ran `node <this-skill>/scripts/maintain.mjs` for the change scope; every `FIX` item is resolved or justified.
+- [ ] Ran `npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts` for the change scope; every `FIX` item is resolved or justified.
 - [ ] Checked all 10 rules, including judgement items v1 (behaviour vs internals), v2 (edge cases), v3 (names), v7 (mock boundaries).
 - [ ] Each test is Arrange–Act–Assert, names one behaviour, and has one assertion concept; duplication that keeps tests readable is kept.
 - [ ] Edge cases (empty/null/undefined/failure) are explicit; conditionals use `test.each` or separate tests.

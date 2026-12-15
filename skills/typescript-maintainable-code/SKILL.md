@@ -17,14 +17,14 @@ the repo's own lint or analysis config, writes nothing to the repo, and needs no
 runs over the whole repo or over exactly the change under review:
 
 ```bash
-node <this-skill>/scripts/maintain.mjs                    # whole repo
-node <this-skill>/scripts/maintain.mjs --changed          # what you just edited (staged + unstaged + untracked)
-node <this-skill>/scripts/maintain.mjs --staged           # index vs HEAD, before committing
-node <this-skill>/scripts/maintain.mjs --commit [ref]     # one commit vs its parent (default HEAD)
-node <this-skill>/scripts/maintain.mjs --base main        # this branch vs main
-node <this-skill>/scripts/maintain.mjs --pr 42            # a GitHub pull request (via gh)
-node <this-skill>/scripts/maintain.mjs --files a.ts b.ts  # explicit files
-node <this-skill>/scripts/maintain.mjs --json             # machine-readable
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts                    # whole repo
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --changed          # what you just edited (staged + unstaged + untracked)
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --staged           # index vs HEAD, before committing
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --commit [ref]     # one commit vs its parent (default HEAD)
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --base main        # this branch vs main
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --pr 42            # a GitHub pull request (via gh)
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --files a.ts b.ts  # explicit files
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --json             # machine-readable
 ```
 
 Run it from the repository under review; `<this-skill>` resolves to this skill's directory (installed:
@@ -659,7 +659,7 @@ still uses them, and prefer rule 2's `as const` form.
 
 Run the loop first, then read the diff — the loop cannot see most of these.
 
-- [ ] Ran `node <this-skill>/scripts/maintain.mjs` for the change scope; every `FIX` item is resolved or justified, and `EXISTING` is mentioned only in touched code.
+- [ ] Ran `npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts` for the change scope; every `FIX` item is resolved or justified, and `EXISTING` is mentioned only in touched code.
 - [ ] Checked all 30 rules, including the 14 with no mechanical check (2, 3, 4, 8, 9, 15, 17, 19, 20, 22, 25, 27, 28, 29).
 - [ ] No widened types (`any`, `as`, `!`, unchecked `unknown`, string where a union exists); illegal states are not representable.
 - [ ] Promises are awaited or accounted for, errors are preserved with `cause`, and independent work runs in parallel.

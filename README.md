@@ -32,19 +32,19 @@ Or with the `skills` CLI:
 npx skills add sandiiarov/maintainable-code-skills -s '*' -g -a pi
 ```
 
-Each skill directory contains `SKILL.md`, `references/` (pinned analyzer configs) and `scripts/maintain.mjs` (the review loop).
+Each skill directory contains `SKILL.md`, `references/` (pinned analyzer configs) and `scripts/maintain.ts` (the review loop).
 
 ## The review loop
 
-Every skill ships `scripts/maintain.mjs`. It is zero-install: it needs Node and `npx`, fetches its pinned analyzers into the npm cache on first run, never reads the target repository's configs, and never writes into the repository.
+Every skill ships a TypeScript `scripts/maintain.ts`. It is zero-install: it needs Node and `npx`; the script runs through the pinned `oxc-node` TypeScript runner (`npx -y @oxc-node/cli@1.0.4 <script>`), fetches its pinned analyzers into the npm cache on first run, never reads the target repository's configs, and never writes into the repository.
 
 ```bash
 # from the repository you want to review
-node ~/.agents/skills/typescript-maintainable-code/scripts/maintain.mjs --changed
-node ~/.agents/skills/react-maintainable-code/scripts/maintain.mjs --base main
-node ~/.agents/skills/css-maintainable-code/scripts/maintain.mjs --staged
-node ~/.agents/skills/tailwind-maintainable-code/scripts/maintain.mjs --files src/Button.tsx
-node ~/.agents/skills/vitest-maintainable-code/scripts/maintain.mjs --commit
+npx -y @oxc-node/cli@1.0.4 ~/.agents/skills/typescript-maintainable-code/scripts/maintain.ts --changed
+npx -y @oxc-node/cli@1.0.4 ~/.agents/skills/react-maintainable-code/scripts/maintain.ts --base main
+npx -y @oxc-node/cli@1.0.4 ~/.agents/skills/css-maintainable-code/scripts/maintain.ts --staged
+npx -y @oxc-node/cli@1.0.4 ~/.agents/skills/tailwind-maintainable-code/scripts/maintain.ts --files src/Button.tsx
+npx -y @oxc-node/cli@1.0.4 ~/.agents/skills/vitest-maintainable-code/scripts/maintain.ts --commit
 ```
 
 Shared scope and output flags:
@@ -80,7 +80,7 @@ Findings carry the guideline numbers from `SKILL.md` (for example `r1`, `c5`, `v
 
 ## Rules only, no vendor lock-in
 
-The guideline documents and reports stay tool-agnostic: they speak of `lint`, `metrics`, `audit`, `styles`, `typecheck` and `deep`. Pinned analyzer versions and configs live in `scripts/maintain.mjs` and `references/`; update or replace them without touching the rules.
+The guideline documents and reports stay tool-agnostic: they speak of `lint`, `metrics`, `audit`, `styles`, `typecheck` and `deep`. Pinned runner and analyzer versions and configs live in `scripts/maintain.ts` and `references/`; update or replace them without touching the rules.
 
 ## Layout
 
@@ -89,21 +89,21 @@ skills/
   typescript-maintainable-code/
     SKILL.md
     references/{lint.json,metrics.json}
-    scripts/maintain.mjs
+    scripts/maintain.ts
   react-maintainable-code/
     SKILL.md
     references/{lint.json,metrics.json}
-    scripts/maintain.mjs
+    scripts/maintain.ts
   css-maintainable-code/
     SKILL.md
     references/metrics.json
-    scripts/maintain.mjs
+    scripts/maintain.ts
   tailwind-maintainable-code/
     SKILL.md
     references/tailwind.json
-    scripts/maintain.mjs
+    scripts/maintain.ts
   vitest-maintainable-code/
     SKILL.md
     references/lint.json
-    scripts/maintain.mjs
+    scripts/maintain.ts
 ```

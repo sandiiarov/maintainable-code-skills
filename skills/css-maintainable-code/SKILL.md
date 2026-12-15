@@ -17,14 +17,14 @@ beats personal preference. Comment the reason behind non-obvious decisions and w
 Run from the repository under review; `<this-skill>` is this skill's directory:
 
 ```bash
-node <this-skill>/scripts/maintain.mjs                    # whole repo styles
-node <this-skill>/scripts/maintain.mjs --changed          # what you just edited
-node <this-skill>/scripts/maintain.mjs --staged           # index vs HEAD
-node <this-skill>/scripts/maintain.mjs --commit [ref]
-node <this-skill>/scripts/maintain.mjs --base origin/main
-node <this-skill>/scripts/maintain.mjs --pr 42
-node <this-skill>/scripts/maintain.mjs --files src/styles.css
-node <this-skill>/scripts/maintain.mjs --json
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts                    # whole repo styles
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --changed          # what you just edited
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --staged           # index vs HEAD
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --commit [ref]
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --base origin/main
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --pr 42
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --files src/styles.css
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --json
 ```
 
 The check is `styles` from the scoped CSS analysis (`references/metrics.json`): styling health score,
@@ -339,7 +339,7 @@ Good:
 
 Run the loop first, then read the diff against the rules it cannot check.
 
-- [ ] Ran `node <this-skill>/scripts/maintain.mjs` for the change scope; every `FIX` item is resolved or justified.
+- [ ] Ran `npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts` for the change scope; every `FIX` item is resolved or justified.
 - [ ] Checked all 14 rules, including the judgement items with no mechanical check (c2, c3, c8, c9, c10, c11, c12, c13, c14).
 - [ ] Every value is a token or a documented exception; relative units/unitless line-height used; logical properties used; fluid sizing via one `clamp()` token.
 - [ ] Specificity is low: no `!important`, ids, qualified/universal/extra selectors, or nesting past three levels; duplicate blocks share a token or class.

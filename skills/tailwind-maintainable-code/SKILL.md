@@ -14,14 +14,14 @@ and nothing catches typos. These rules keep utility usage inside the theme and c
 Run from the repository under review; `<this-skill>` is this skill's directory:
 
 ```bash
-node <this-skill>/scripts/maintain.mjs                    # whole repo class validation
-node <this-skill>/scripts/maintain.mjs --changed          # what you just edited
-node <this-skill>/scripts/maintain.mjs --staged           # index vs HEAD
-node <this-skill>/scripts/maintain.mjs --commit [ref]
-node <this-skill>/scripts/maintain.mjs --base origin/main
-node <this-skill>/scripts/maintain.mjs --pr 42
-node <this-skill>/scripts/maintain.mjs --files src/Button.tsx
-node <this-skill>/scripts/maintain.mjs --json
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts                    # whole repo class validation
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --changed          # what you just edited
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --staged           # index vs HEAD
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --commit [ref]
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --base origin/main
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --pr 42
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --files src/Button.tsx
+npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts --json
 ```
 
 The check is `tailwind` class validation through the pinned class analyzer
@@ -249,7 +249,7 @@ Good:
 
 Run the loop first, then read the diff against the rules it cannot check.
 
-- [ ] Ran `node <this-skill>/scripts/maintain.mjs` for the change scope; every `FIX` item is resolved or justified. A skipped check (`attention`) is reported as incomplete, not clean.
+- [ ] Ran `npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts` for the change scope; every `FIX` item is resolved or justified. A skipped check (`attention`) is reported as incomplete, not clean.
 - [ ] Checked all 11 rules, including the judgement items with no mechanical check (t3, t4, t8, t9).
 - [ ] Classes are complete static strings from the theme scale; arbitrary values are justified tokens added to `@theme`.
 - [ ] `@apply` limited to documented exceptions; conditional classes via `cn()`/`cva`; no static inline `style=`.
