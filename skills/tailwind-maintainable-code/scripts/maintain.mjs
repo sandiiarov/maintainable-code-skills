@@ -1,27 +1,25 @@
 #!/usr/bin/env node
-// maintain.mjs — zero-install CSS + Tailwind maintainability loop.
+// maintain.mjs — zero-install Tailwind maintainability loop.
 // Usage:
-//   node maintain.mjs                      # whole project styles
+//   node maintain.mjs                      # whole project class validation
 //   node maintain.mjs --changed            # working tree vs HEAD
 //   node maintain.mjs --staged             # index vs HEAD
 //   node maintain.mjs --commit [ref]       # one commit vs its parent (default HEAD)
 //   node maintain.mjs --base origin/main   # branch vs merge-base(ref, HEAD)
 //   node maintain.mjs --pr <number>        # GitHub pull request via gh
-//   node maintain.mjs --files a.css b.tsx  # explicit files
-//   node maintain.mjs --tailwind           # opt-in Tailwind class validation (needs Tailwind 4 + plugin)
+//   node maintain.mjs --files a.tsx b.jsx  # explicit files
 //   node maintain.mjs --json               # machine-readable
 import { spawnSync } from "node:child_process";
 import { tmpdir, homedir } from "node:os";
-import { existsSync, readFileSync, readdirSync, rmSync, mkdtempSync, writeFileSync } from "node:fs";
-import { join, resolve, isAbsolute, dirname } from "node:path";
+import { existsSync, readFileSync, readdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { join, resolve, dirname } from "node:path";
 
-const SKILL = "css-tailwind-maintainable-code";
-const FALLOW = "fallow@3.58.0";
+const SKILL = "tailwind-maintainable-code";
 const OXLINT = "oxlint@1.98.0";
 const state = {};
 
 function parseArgs(argv) {
-  const out = { base: null, json: false, root: process.cwd(), skipRoot: false, changed: false, staged: false, commit: null, pr: null, files: null, tailwind: false };
+  const out = { base: null, json: false, root: process.cwd(), skipRoot: false, changed: false, staged: false, commit: null, pr: null, files: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--base") out.base = argv[++i];
@@ -31,7 +29,6 @@ function parseArgs(argv) {
     else if (a === "--pr") out.pr = argv[++i];
     else if (a === "--files") { out.files = []; while (argv[i + 1] && !argv[i + 1].startsWith("-")) out.files.push(argv[++i]); }
     else if (a === "--json") out.json = true;
-    else if (a === "--tailwind") out.tailwind = true;
     else if (a === "--root") out.root = argv[++i];
     else if (a === "--help" || a === "-h") { console.log(readFileSync(new URL(import.meta.url), "utf8").split("import ")[0].replace(/^#!/, "")); process.exit(0); }
     else if (!a.startsWith("-")) out.root = a;
@@ -52,8 +49,7 @@ function npx(spec, args, opts = {}) {
 }
 
 const SKIP_DIR = /(^|\/)(node_modules|dist|build|out|coverage|vendor)(\/|$)|(^|\/)\.[^/]+(\/|$)/;
-const STYLE_RE = /\.(ts|tsx|js|jsx|mts|cts|css|scss|sass|less)$/i;
-const JS_RE = /\.(ts|tsx|js|jsx|mts|cts)$/i;
+const STYLE_RE = /\.(ts|tsx|js|jsx|mts|cts)$/i;
 const isStylePath = (f) => STYLE_RE.test(f) && !f.endsWith(".d.ts") && !SKIP_DIR.test(f);
 const stylePaths = (list) => list.map((f) => f.replace(/^\.\//, "").trim()).filter((f) => f && isStylePath(f));
 const relPath = (file) => {
@@ -163,55 +159,14 @@ function introducedByDiff(file, line) {
   return Boolean(set && set.has(Number(line)));
 }
 
-// ---- styling tags --------------------------------------------------------
-function styleTag(f) {
-  const code = f.code || "";
-  if (code === "css-token-drift") return f.sub_kind === "tailwind-arbitrary-value" ? "t1" : "c1";
-  if (code === "css-dead-surface") return "c5";
-  if (code === "css-broken-reference") return "c6";
-  if (code === "css-duplicate-block") return "c7";
-  if (code === "css-selector-complexity") return "c4";
-  return null;
-}
+// ---- tailwind tags -------------------------------------------------------
 const TW_TAGS = {
   "no-unknown-classes": "t5", "no-conflicting-classes": "t5", "no-contradicting-variants": "t5", "no-duplicate-classes": "t5",
   "no-deprecated-classes": "t5", "no-dynamic-classes": "t2", "no-arbitrary-value": "t1", "no-unnecessary-arbitrary-value": "t1",
   "prefer-scale-token": "t1", "prefer-theme-tokens": "t1", "enforce-sort-order": "t10", "enforce-consistent-important-position": "t7",
-  "enforce-logical": "c2", "no-hardcoded-colors": "t6", "no-default-palette": "t6", "no-dark-without-light": "t6",
-  "max-class-count": "t10", "enforce-canonical": "t1", "enforce-shorthand": "c2", "enforce-consistent-line-wrapping": "t10"
+  "enforce-logical": "t11", "no-hardcoded-colors": "t6", "no-default-palette": "t6", "no-dark-without-light": "t6",
+  "max-class-count": "t10", "enforce-canonical": "t1", "enforce-shorthand": "t11", "enforce-consistent-line-wrapping": "t10"
 };
-
-function stepStyles(info) {
-  const args = ["health", "--css", "--format", "json", "--root", state.root];
-  if (state.metricsConfig) args.push("--config", state.metricsConfig);
-  const r = npx(FALLOW, args);
-  let data = null;
-  try { data = JSON.parse(r.stdout); } catch {}
-  if (!data) return { tool: "styles", toolFailure: r.status > 1 || Boolean(r.error), note: "styling analysis produced no JSON", log: (r.stderr || "").slice(0, 300) };
-  const raw = data.styling_findings || [];
-  const items = [];
-  const byCode = {};
-  for (const f of raw) {
-    const file = relPath(f.path || "");
-    if (state.scope && state.scope.files.length && !inScope(file)) continue;
-    const line = f.line ?? null;
-    const code = f.code || "styling";
-    byCode[code] = (byCode[code] || 0) + 1;
-    items.push({
-      source: "styles", file, line, rule: f.sub_kind || code, guideline: styleTag(f),
-      message: (f.fix_hint || f.message || code) + (f.value ? ` (value: ${f.value})` : ""), help: null,
-      introduced: introducedByDiff(file, line || 0), code,
-    });
-  }
-  const sh = data.styling_health || {};
-  return {
-    tool: "styles", ran: true, toolFailure: r.status > 1 || Boolean(r.error), ms: r.ms,
-    score: sh.score ?? null, grade: sh.grade ?? null, penalties: sh.penalties || {},
-    byCode, total: items.length, items,
-    introduced: items.filter((i) => i.introduced).length, preExisting: items.filter((i) => !i.introduced).length,
-    warnedNoNodeModules: /node_modules.*does not exist/.test(r.stderr + r.stdout),
-  };
-}
 
 function collectFiles(root, re, cap = 20000) {
   const files = [];
@@ -249,7 +204,6 @@ function installedTailwindVersion(entry) {
   return null;
 }
 function stepTailwind(info) {
-  if (!state.args.tailwind) return { tool: "tailwind", skipped: "not requested (--tailwind)" };
   const entry = findTailwindEntry(state.root);
   if (!entry) return { tool: "tailwind", skipped: "no CSS file with @import tailwindcss found" };
   const installed = installedTailwindVersion(entry);
@@ -263,12 +217,12 @@ function stepTailwind(info) {
   ];
   const pluginPath = pluginCandidates.find((p) => existsSync(p));
   if (!pluginPath) return { tool: "tailwind", skipped: "oxlint-tailwindcss not installed (repo node_modules or ~/.cache/maintainable-code/plugins)" };
-  const targets = (state.scope && state.scope.files.length ? state.scope.files : collectFiles(state.root, JS_RE)).filter((f) => JS_RE.test(f));
+  const targets = (state.scope && state.scope.files.length ? state.scope.files : collectFiles(state.root, STYLE_RE)).filter((f) => STYLE_RE.test(f));
   if (!targets.length) return { tool: "tailwind", skipped: "no JS/TS files in scope to lint classes" };
   const cfg = JSON.parse(readFileSync(join(state.templateConfig), "utf8"));
   cfg.jsPlugins = [pluginPath];
   cfg.settings = { ...(cfg.settings || {}), tailwindcss: { ...(cfg.settings && cfg.settings.tailwindcss), entryPoint: join(state.root, entry) } };
-  const tmp = join(mkdtempSync(join(tmpdir(), "css-skill-")), "tailwind-lint.json");
+  const tmp = join(mkdtempSync(join(tmpdir(), "tailwind-skill-")), "tailwind-lint.json");
   writeFileSync(tmp, JSON.stringify(cfg));
   let stdout = "", ms = 0, bad = 0, err = null;
   for (let i = 0; i < targets.length; i += 300) {
@@ -294,7 +248,6 @@ function main() {
   state.args = parseArgs(process.argv.slice(2));
   state.root = state.args.root;
   const selfDir = new URL(".", import.meta.url).pathname;
-  state.metricsConfig = [process.env.MAINTAIN_CSS_METRICS, resolve(selfDir, "../references/metrics.json")].filter(Boolean).find((p) => existsSync(p)) || null;
   state.templateConfig = resolve(selfDir, "../references/tailwind.json");
   const info = projectInfo(state.root);
   const scope = resolveScope(info);
@@ -302,14 +255,13 @@ function main() {
   state.diff = parseDiff(scope && scope.patch);
   if (scope && scope.error) { console.error(`scope error: ${scope.label}`); process.exit(2); }
   if (scope && scope.kind !== "none" && scope.files.length === 0) {
-    const report = { skill: SKILL, repo: state.root, scope: { kind: scope.kind, label: scope.label, files: [] }, status: "clean", exitCode: 0, counts: { fix: 0, existing: 0 }, fix: [], existing: [], styles: null, checks: [], notes: ["no changed files in scope"] };
+    const report = { skill: SKILL, repo: state.root, scope: { kind: scope.kind, label: scope.label, files: [] }, hasNodeModules: info.hasNodeModules, status: "clean", exitCode: 0, counts: { fix: 0, existing: 0 }, fix: [], existing: [], checks: [], notes: ["no JS/TS files in scope"] };
     if (state.args.json) { console.log(JSON.stringify(report, null, 2)); process.exit(0); }
-    console.log(SKILL); console.log(""); console.log(`repo    ${state.root}`); console.log(`scope   ${scope.label}`); console.log(""); console.log("no changed files in scope"); console.log(""); console.log("RESULT  clean");
+    console.log(SKILL); console.log(""); console.log(`repo    ${state.root}`); console.log(`scope   ${scope.label}`); console.log(""); console.log("no JS/TS files in scope"); console.log(""); console.log("RESULT  clean");
     process.exit(0);
   }
-  const steps = [stepStyles(info), stepTailwind(info)];
-  const styles = steps[0];
-  const tailwind = steps[1];
+  const steps = [stepTailwind(info)];
+  const tailwind = steps[0];
 
   const pub = (it) => {
     const out = { origin: it.source, };
@@ -321,12 +273,12 @@ function main() {
     if (it.help) out.help = it.help;
     return out;
   };
-  const all = [...(styles.items || []), ...(tailwind.items || [])];
+  const all = tailwind.items || [];
   const fix = all.filter((i) => i.introduced).map(pub);
   const existing = all.filter((i) => !i.introduced).map(pub);
   const toolFailure = steps.some((s) => s.toolFailure);
-  const tailwindMissing = state.args.tailwind && tailwind.skipped && tailwind.skipped !== "not requested (--tailwind)";
-  const status = toolFailure || fix.length ? "fix" : existing.length || tailwindMissing ? "attention" : "clean";
+  const coverageGap = Boolean(tailwind.skipped);
+  const status = toolFailure || fix.length ? "fix" : existing.length || coverageGap ? "attention" : "clean";
 
   const check = (name, s, extra = {}) => {
     if (s.skipped) return { name, outcome: "skipped", reason: s.skipped };
@@ -334,7 +286,6 @@ function main() {
     return { name, outcome: "ok", ms: s.ms, ...extra };
   };
   const checks = [
-    check("styles", styles, { score: styles.score ?? null, grade: styles.grade ?? null, findings: styles.total || 0, fix: styles.introduced || 0, existing: styles.preExisting || 0, byCode: styles.byCode || {} }),
     check("tailwind", tailwind, { findings: tailwind.itemCount || 0, fix: tailwind.introduced || 0, existing: tailwind.preExisting || 0, entryPoint: tailwind.entryPoint || null, rules: tailwind.byRule || {} }),
   ];
   const scopeOut = scope ? { kind: scope.kind, label: scope.label, files: scope.files } : { kind: "repo", label: "whole repo", files: collectFiles(state.root, STYLE_RE) };
@@ -343,9 +294,8 @@ function main() {
     skill: SKILL, repo: state.root, scope: scopeOut, hasNodeModules: info.hasNodeModules,
     status, exitCode: status === "fix" ? 1 : 0, counts: { fix: fix.length, existing: existing.length },
     fix, existing,
-    styles: { score: styles.score ?? null, grade: styles.grade ?? null, penalties: styles.penalties || {}, byCode: styles.byCode || {} },
     checks, notes,
-    config: { metrics: state.metricsConfig, tailwind: state.templateConfig },
+    config: { tailwind: state.templateConfig },
   };
   if (state.args.json) { console.log(JSON.stringify(report, null, 2)); process.exit(status === "fix" ? 1 : 0); }
 
@@ -364,10 +314,7 @@ function main() {
     if (c.outcome === "failed") return `  ${name} failed        ${c.reason}`;
     const ms = ((c.ms || 0) / 1000).toFixed(1) + "s";
     let info = "";
-    if (c.name === "styles") {
-      const codes = Object.entries(c.byCode || {}).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(", ");
-      info = `score ${c.score ?? "-"}${c.grade ? " (" + c.grade + ")" : ""}, ${c.findings} findings (${c.fix} fix, ${c.existing} existing)${codes ? " — " + codes : ""}`;
-    } else if (c.name === "tailwind") info = `${c.findings} findings (${c.fix} fix, ${c.existing} existing) · ${c.entryPoint || "-"}`;
+    if (c.name === "tailwind") info = `${c.findings} findings (${c.fix} fix, ${c.existing} existing) · ${c.entryPoint || "-"}`;
     return `  ${name} ${c.outcome.padEnd(8)} ${ms.padStart(5)}  ${info}`;
   };
   const section = (title, list) => {
@@ -387,18 +334,13 @@ function main() {
   console.log("");
   section("FIX", fix);
   section("EXISTING", existing);
-  if (styles.score != null || styles.byCode) {
-    console.log("STYLES");
-    console.log(`  score ${styles.score ?? "-"}${styles.grade ? " (" + styles.grade + ")" : ""}   ${Object.entries(styles.byCode || {}).map(([k, n]) => `${k} ${n}`).join(", ") || "no findings"}`);
-    console.log("");
-  }
   console.log("CHECKS");
   for (const c of checks) console.log(checkLine(c));
   console.log("");
   const parts = [];
   if (fix.length) parts.push(`${fix.length} to fix`);
   if (existing.length) parts.push(`${existing.length} existing`);
-  if (tailwindMissing) parts.push("coverage partial");
+  if (coverageGap) parts.push("coverage partial");
   console.log(`RESULT  ${status}${parts.length ? "  (" + parts.join(", ") + ")" : ""}`);
   process.exit(status === "fix" ? 1 : 0);
 }

@@ -10,7 +10,8 @@ Built for any agent supporting the [Agent Skills](https://agentskills.io) format
 |---|---|---|---|
 | [`typescript-maintainable-code`](skills/typescript-maintainable-code/SKILL.md) | TypeScript (`.ts`, `.tsx`), framework-agnostic | 30 guidelines | `lint`, `metrics`, `audit`, `typecheck` |
 | [`react-maintainable-code`](skills/react-maintainable-code/SKILL.md) | React 19+ (`.tsx`, `.jsx`), hooks, context, state, server/client boundaries | 13 rules | `lint`, `metrics`, `audit`, `typecheck`, optional `--effect-rules` / `--react-doctor` |
-| [`css-tailwind-maintainable-code`](skills/css-tailwind-maintainable-code/SKILL.md) | CSS, CSS modules, CSS-in-JS, Tailwind v4 tokens and classes | 22 rules | `styles` (health, token drift, dead CSS, duplicate blocks, selector complexity), optional `--tailwind` |
+| [`css-maintainable-code`](skills/css-maintainable-code/SKILL.md) | CSS, CSS modules, CSS-in-JS, design tokens | 12 rules | `styles` (health, token drift, dead CSS, broken references, duplicate blocks, selector complexity) |
+| [`tailwind-maintainable-code`](skills/tailwind-maintainable-code/SKILL.md) | Tailwind v4 utility classes in TSX/JSX, `@theme`/`@apply` CSS, class helpers | 11 rules | `tailwind` (class validation; needs Tailwind v4 and its analyzer installed) |
 | [`vitest-maintainable-code`](skills/vitest-maintainable-code/SKILL.md) | Vitest test files (`*.test.*`, `*.spec.*`, `__tests__/`) | 10 rules | `lint`, `typecheck` |
 
 Every skill covers both **writing** new code and **reviewing** a change: commits, branches, PRs, staged files or specific files.
@@ -41,7 +42,8 @@ Every skill ships `scripts/maintain.mjs`. It is zero-install: it needs Node and 
 # from the repository you want to review
 node ~/.agents/skills/typescript-maintainable-code/scripts/maintain.mjs --changed
 node ~/.agents/skills/react-maintainable-code/scripts/maintain.mjs --base main
-node ~/.agents/skills/css-tailwind-maintainable-code/scripts/maintain.mjs --staged
+node ~/.agents/skills/css-maintainable-code/scripts/maintain.mjs --staged
+node ~/.agents/skills/tailwind-maintainable-code/scripts/maintain.mjs --files src/Button.tsx
 node ~/.agents/skills/vitest-maintainable-code/scripts/maintain.mjs --commit
 ```
 
@@ -92,9 +94,13 @@ skills/
     SKILL.md
     references/{lint.json,metrics.json}
     scripts/maintain.mjs
-  css-tailwind-maintainable-code/
+  css-maintainable-code/
     SKILL.md
-    references/{metrics.json,tailwind.json}
+    references/metrics.json
+    scripts/maintain.mjs
+  tailwind-maintainable-code/
+    SKILL.md
+    references/tailwind.json
     scripts/maintain.mjs
   vitest-maintainable-code/
     SKILL.md
