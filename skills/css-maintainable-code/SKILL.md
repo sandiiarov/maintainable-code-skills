@@ -353,10 +353,3 @@ Run the loop first, then read the diff against the rules it cannot check.
 
 Tailwind utilities and `@theme` usage in TSX: `tailwind-maintainable-code` skill. Component markup and
 state: `react-maintainable-code` skill.
-
-## Sources
-
-MDN (Organizing your CSS; logical properties and values, container queries, `oklch()`, `color-mix()`,
-`clamp()`), andredesousa/css-best-practices, sezgi/CSS-Best-Practices, Paulo Evangelista's CSS best
-practices (Medium), good-css skill (modern CSS techniques), fallow styling analysis (css-dead-surface,
-css-broken-reference, css-duplicate-block, css-selector-complexity, css-token-drift).

@@ -392,9 +392,3 @@ Run the loop first, then read the diff against rules the loop cannot check.
 Typing, errors and module rules outside React: `typescript-maintainable-code` skill. Tokens and
 styles: `css-maintainable-code` and `tailwind-maintainable-code` skills. Test files:
 `vitest-maintainable-code` skill.
-
-## Sources
-
-react.dev (Choosing the State Structure, You Might Not Need an Effect, Rules of Hooks, React Compiler,
-React 19 notes), react-hooks v7 rule set, fallow React/Next analysis, oxlint react rules, Vercel
-composition-patterns and react-best-practices (structure and selected rules).

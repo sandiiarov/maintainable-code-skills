@@ -1,6 +1,6 @@
 ---
 name: vitest-maintainable-code
-description: "Write and review maintainable Vitest tests: 10 rules on behaviour over internals, edge cases, naming, conditionals, focused/disabled tests, mocking at seams, snapshots and fixtures, plus a zero-install test-file loop (vitest rules via a pinned oxlint config and typecheck). Use when writing, editing, or reviewing *.test.* / *.spec.* files, mocks, fixtures or snapshots."
+description: "Write and review maintainable Vitest tests: 10 rules on behaviour over internals, edge cases, naming, conditionals, focused/disabled tests, mocking at seams, snapshots and fixtures, plus a zero-install test-file loop (vitest rules via a pinned lint config and typecheck). Use when writing, editing, or reviewing *.test.* / *.spec.* files, mocks, fixtures or snapshots."
 ---
 
 # Vitest tests that stay maintainable
@@ -285,9 +285,3 @@ Run the loop first, then read the changed tests.
 ## See also
 
 Non-test typing and module rules: `typescript-maintainable-code` skill. Component tests: `react-maintainable-code` skill.
-
-## Sources
-
-vitest.dev (Writing Tests with AI, Testing in Practice, Mock Functions, restoreMocks), Vitest 5 API
-docs, oxlint vitest plugin rules, arXiv 2410.10628 (test smells in LLM tests), 2602.00409 (over-mocked
-agent tests), 2609.05978 (VibeCheck), 2207.01047 (flaky tests in JavaScript).

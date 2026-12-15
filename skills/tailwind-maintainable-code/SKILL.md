@@ -260,8 +260,3 @@ Run the loop first, then read the diff against the rules it cannot check.
 
 Plain CSS, tokens, specificity and states: `css-maintainable-code` skill. Component markup and
 state: `react-maintainable-code` skill.
-
-## Sources
-
-Tailwind v4 docs (theme, styling with utility classes, detecting classes in source files, adding custom
-styles), Tailwind advanced-layouts and css-patterns skills, oxlint-tailwindcss rules.

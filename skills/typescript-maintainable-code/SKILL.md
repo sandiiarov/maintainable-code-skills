@@ -670,7 +670,3 @@ Run the loop first, then read the diff — the loop cannot see most of these.
 ## See also
 
 React components and hooks: `react-maintainable-code` skill. Styles and tokens: `css-maintainable-code` and `tailwind-maintainable-code` skills. Test files: `vitest-maintainable-code` skill.
-
-Sources: TypeScript 6/7 release notes and tsconfig reference, Google's TS style guide, ts.dev, the
-strict type-checked rule preset, the cognitive-complexity literature, and Boundary's `baml-core`
-guideline format.
