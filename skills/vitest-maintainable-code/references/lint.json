@@ -1,0 +1,109 @@
+{
+  "plugins": [
+    "typescript",
+    "unicorn",
+    "import",
+    "vitest"
+  ],
+  "categories": {
+    "correctness": "off"
+  },
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/out/**",
+    "**/coverage/**",
+    "**/.next/**",
+    "**/.turbo/**",
+    "**/vendor/**",
+    "**/*.d.ts",
+    "**/*.min.js",
+    "**/*.generated.*"
+  ],
+  "rules": {
+    "eqeqeq": [
+      "warn",
+      "smart"
+    ],
+    "no-else-return": [
+      "warn",
+      {
+        "allowElseIf": false
+      }
+    ],
+    "no-var": "error",
+    "prefer-const": "warn",
+    "max-depth": [
+      "warn",
+      4
+    ],
+    "max-params": [
+      "warn",
+      5
+    ],
+    "no-param-reassign": "warn",
+    "no-throw-literal": "warn",
+    "prefer-promise-reject-errors": "warn",
+    "preserve-caught-error": "warn",
+    "no-unused-vars": "warn",
+    "typescript/no-explicit-any": "warn",
+    "typescript/no-non-null-assertion": "warn",
+    "typescript/consistent-type-imports": [
+      "warn",
+      {
+        "prefer": "type-imports"
+      }
+    ],
+    "typescript/no-floating-promises": [
+      "warn",
+      {
+        "ignoreVoid": true
+      }
+    ],
+    "typescript/no-misused-promises": "warn",
+    "import/no-cycle": "warn"
+  },
+  "overrides": [
+    {
+      "files": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.spec.ts",
+        "**/*.spec.tsx",
+        "**/*.test.js",
+        "**/*.spec.js",
+        "**/__tests__/**"
+      ],
+      "rules": {
+        "max-depth": "off",
+        "no-param-reassign": "off",
+        "no-non-null-assertion": "off",
+        "no-explicit-any": "off",
+        "vitest/expect-expect": "error",
+        "vitest/no-conditional-expect": "error",
+        "vitest/no-conditional-in-test": "error",
+        "vitest/no-conditional-tests": "error",
+        "vitest/no-disabled-tests": "error",
+        "vitest/no-focused-tests": "error",
+        "vitest/no-commented-out-tests": "warn",
+        "vitest/hoisted-apis-on-top": "error",
+        "vitest/no-identical-title": "error",
+        "vitest/max-nested-describe": [
+          "warn",
+          {
+            "max": 3
+          }
+        ],
+        "vitest/no-duplicate-hooks": "error",
+        "vitest/no-large-snapshots": "warn",
+        "vitest/no-interpolation-in-snapshots": "warn",
+        "vitest/no-mocks-import": "error",
+        "vitest/no-import-node-test": "error",
+        "vitest/consistent-vitest-vi": "error",
+        "vitest/no-alias-methods": "warn",
+        "typescript/consistent-type-imports": "off"
+      }
+    }
+  ]
+}

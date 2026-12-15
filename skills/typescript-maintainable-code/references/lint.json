@@ -1,0 +1,111 @@
+{
+  "plugins": [
+    "typescript",
+    "unicorn",
+    "import"
+  ],
+  "categories": {
+    "correctness": "off"
+  },
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/out/**",
+    "**/coverage/**",
+    "**/.next/**",
+    "**/.turbo/**",
+    "**/vendor/**",
+    "**/*.d.ts",
+    "**/*.min.js",
+    "**/*.generated.*"
+  ],
+  "rules": {
+    "no-unused-vars": "warn",
+    "eqeqeq": [
+      "warn",
+      "smart"
+    ],
+    "no-else-return": [
+      "warn",
+      {
+        "allowElseIf": false
+      }
+    ],
+    "no-var": "warn",
+    "prefer-const": "warn",
+    "max-depth": [
+      "warn",
+      4
+    ],
+    "max-lines-per-function": [
+      "warn",
+      80
+    ],
+    "max-params": [
+      "warn",
+      5
+    ],
+    "complexity": [
+      "warn",
+      20
+    ],
+    "no-param-reassign": "warn",
+    "no-throw-literal": "warn",
+    "prefer-promise-reject-errors": "warn",
+    "preserve-caught-error": "warn",
+    "typescript/no-explicit-any": "warn",
+    "typescript/no-non-null-assertion": "warn",
+    "typescript/consistent-type-imports": [
+      "warn",
+      {
+        "prefer": "type-imports"
+      }
+    ],
+    "typescript/prefer-readonly": "warn",
+    "typescript/prefer-nullish-coalescing": [
+      "warn",
+      {
+        "ignorePrimitives": {
+          "boolean": true,
+          "string": true,
+          "number": true
+        }
+      }
+    ],
+    "typescript/switch-exhaustiveness-check": "warn",
+    "typescript/no-floating-promises": [
+      "warn",
+      {
+        "ignoreVoid": true
+      }
+    ],
+    "typescript/no-misused-promises": "warn",
+    "import/no-cycle": "warn"
+  },
+  "overrides": [
+    {
+      "files": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.spec.ts",
+        "**/*.spec.tsx",
+        "**/*.e2e.ts",
+        "**/__tests__/**",
+        "**/fixtures/**",
+        "**/__fixtures__/**",
+        "**/__snapshots__/**",
+        "**/*.expected.*",
+        "**/*.snap"
+      ],
+      "rules": {
+        "max-lines-per-function": "off",
+        "complexity": "off",
+        "max-depth": "off",
+        "no-param-reassign": "off",
+        "no-non-null-assertion": "off",
+        "no-explicit-any": "off"
+      }
+    }
+  ]
+}

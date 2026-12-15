@@ -1,0 +1,126 @@
+{
+  "plugins": [
+    "typescript",
+    "unicorn",
+    "import",
+    "react",
+    "jsx-a11y"
+  ],
+  "categories": {
+    "correctness": "off"
+  },
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/out/**",
+    "**/coverage/**",
+    "**/.next/**",
+    "**/.turbo/**",
+    "**/vendor/**",
+    "**/*.d.ts",
+    "**/*.min.js",
+    "**/*.generated.*"
+  ],
+  "rules": {
+    "eqeqeq": [
+      "warn",
+      "smart"
+    ],
+    "no-else-return": [
+      "warn",
+      {
+        "allowElseIf": false
+      }
+    ],
+    "no-var": "error",
+    "prefer-const": "warn",
+    "max-depth": [
+      "warn",
+      4
+    ],
+    "max-params": [
+      "warn",
+      5
+    ],
+    "no-param-reassign": "warn",
+    "no-throw-literal": "warn",
+    "prefer-promise-reject-errors": "warn",
+    "preserve-caught-error": "warn",
+    "typescript/no-explicit-any": "warn",
+    "typescript/no-non-null-assertion": "warn",
+    "typescript/consistent-type-imports": [
+      "warn",
+      {
+        "prefer": "type-imports"
+      }
+    ],
+    "typescript/prefer-readonly": "warn",
+    "typescript/prefer-nullish-coalescing": [
+      "warn",
+      {
+        "ignorePrimitives": {
+          "boolean": true,
+          "string": true,
+          "number": true
+        }
+      }
+    ],
+    "typescript/switch-exhaustiveness-check": "warn",
+    "typescript/no-floating-promises": [
+      "warn",
+      {
+        "ignoreVoid": true
+      }
+    ],
+    "typescript/no-misused-promises": "warn",
+    "import/no-cycle": "warn",
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "react/jsx-key": "error",
+    "react/no-array-index-key": "error",
+    "react/no-children-prop": "error",
+    "react/void-dom-elements-no-children": "error",
+    "react/jsx-no-constructed-context-values": "error",
+    "react/error-boundaries": "error",
+    "react/set-state-in-effect": "error",
+    "react/set-state-in-render": "error",
+    "react/no-deriving-state-in-effects": "error",
+    "react/immutability": "error",
+    "react/purity": "error",
+    "react/preserve-manual-memoization": "error",
+    "react/static-components": "error",
+    "react/incompatible-library": "error",
+    "jsx-a11y/alt-text": "warn",
+    "jsx-a11y/anchor-has-content": "warn",
+    "jsx-a11y/anchor-is-valid": "warn",
+    "jsx-a11y/aria-props": "warn",
+    "jsx-a11y/aria-role": "warn",
+    "jsx-a11y/no-autofocus": "warn",
+    "jsx-a11y/label-has-associated-control": "warn",
+    "jsx-a11y/click-events-have-key-events": "warn",
+    "jsx-a11y/no-aria-hidden-on-focusable": "warn"
+  },
+  "overrides": [
+    {
+      "files": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.spec.ts",
+        "**/*.spec.tsx",
+        "**/*.e2e.ts",
+        "**/__tests__/**",
+        "**/fixtures/**",
+        "**/__fixtures__/**",
+        "**/__snapshots__/**",
+        "**/*.expected.*"
+      ],
+      "rules": {
+        "max-depth": "off",
+        "no-param-reassign": "off",
+        "no-non-null-assertion": "off",
+        "no-explicit-any": "off"
+      }
+    }
+  ]
+}

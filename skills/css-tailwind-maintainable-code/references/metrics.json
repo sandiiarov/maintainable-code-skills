@@ -1,0 +1,29 @@
+{
+  "health": {
+    "maxCyclomatic": 8,
+    "maxCognitive": 8,
+    "maxCrap": 30
+  },
+  "rules": {
+    "complexity-cyclomatic": "warn",
+    "complexity-cognitive": "warn",
+    "complexity-crap": "warn",
+    "css-dead-surface": "warn",
+    "css-broken-reference": "warn",
+    "css-duplicate-block": "warn",
+    "css-selector-complexity": "warn",
+    "css-token-drift": "warn"
+  },
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/out/**",
+    "**/coverage/**",
+    "**/.next/**",
+    "**/.turbo/**",
+    "**/vendor/**",
+    "**/*.d.ts",
+    "**/*.generated.*"
+  ]
+}
