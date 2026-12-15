@@ -62,7 +62,8 @@ function parseValueFlag(out: Args, argv: string[], i: number): number | null {
   if (flag === "--files") {
     out.files = [];
     let j = i;
-    while (argv[j + 1] && !argv[j + 1].startsWith("-")) out.files.push(argv[++j]);
+    let arg = argv[j + 1];
+    while (arg && !arg.startsWith("-")) { out.files.push(arg); j++; arg = argv[j + 1]; }
     return j;
   }
   if (flag === "--max-cognitive") { out.maxCognitive = Number(next); return i + 1; }
@@ -80,13 +81,17 @@ function applyFlag(out: Args, flag: string): boolean {
   return false;
 }
 
+function helpText(): string {
+  return (readFileSync(new URL(import.meta.url), "utf8").split("import ")[0] ?? "").replace(/^#!/, "");
+}
+
 export function parseArgs(argv: string[]): Args {
   const out = defaultArgs();
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i] ?? "";
     const advanced = parseValueFlag(out, argv, i);
     if (advanced !== null) { i = advanced; continue; }
-    if (flag === "--help" || flag === "-h") { console.log(readFileSync(new URL(import.meta.url), "utf8").split("import ")[0].replace(/^#!/, "")); process.exit(0); }
+    if (flag === "--help" || flag === "-h") { console.log(helpText()); process.exit(0); }
     if (applyFlag(out, flag)) continue;
     if (flag && !flag.startsWith("-")) out.root = flag;
   }
@@ -125,12 +130,12 @@ type DiffData = { added: Map<string, Set<number>>; newFiles: Set<string> };
 type Info = { root: string; hasPackageJson: boolean; hasNodeModules: boolean; isGit: boolean; base: BaseInfo | null };
 type RunResult = { ok: boolean; status: number | null; stdout: string; stderr: string; error: Error | undefined; ms: number };
 type RunOpts = { cwd?: string; timeout?: number };
-type Step = { tool: string; skipped?: string; ran?: boolean; toolFailure?: boolean; note?: string | null; ms?: number };
+type Step = { tool: string; skipped?: string | undefined; ran?: boolean | undefined; toolFailure?: boolean | undefined; note?: string | null | undefined; ms?: number | undefined };
 type OxlintItem = { source: string; file: string; line: number; rule: string; guideline: string | null; message: string; help: string | null; introduced?: boolean };
 type OxlintResult = Step & { scanned?: number; typeAware?: string; findings?: number; introduced?: number; preExisting?: number; byRule?: Record<string, number>; byGuideline?: Record<string, number>; items?: OxlintItem[]; log?: string };
 type TscResult = Step & { ok?: boolean | null; degraded?: boolean; errors?: number; errorsTotal?: number; scoped?: boolean; unresolvedImports?: number; strictGaps?: number | null; sample?: string[] };
 type PubFinding = { origin: string; guideline?: string; rule?: string; kind?: string; name?: string | null; file: string; line?: number | null; message?: string | null; help?: string | null; cognitive?: number; cyclomatic?: number };
-type Check = { name: string; outcome: Outcome; reason?: string; ms?: number | null; files?: number; findings?: number; fix?: number; existing?: number; typeAware?: string; rules?: Record<string, number>; issues?: number; issuesTotal?: number | null; unresolvedImports?: number; strictGaps?: number | null };
+type Check = { name: string; outcome: Outcome; reason?: string | undefined; ms?: number | null | undefined; files?: number | undefined; findings?: number | undefined; fix?: number | undefined; existing?: number | undefined; typeAware?: string | undefined; rules?: Record<string, number> | undefined; issues?: number | undefined; issuesTotal?: number | null | undefined; unresolvedImports?: number | undefined; strictGaps?: number | null | undefined };
 type State = {
   args: Args;
   root: string;
@@ -235,48 +240,58 @@ function filesScope(files: string[] | null): Scope {
   };
 }
 
-function resolveGitScope(a: Args): Scope | null {
-  if (a.changed) {
-    const tracked = gitScopeFiles(["diff", "--name-only", "HEAD"]) ?? [];
-    const untracked = gitScopeFiles(["ls-files", "--others", "--exclude-standard"]) ?? [];
-    const files = [...new Set([...tracked, ...untracked])];
-    return {
-      kind: "changed",
-      label: "working tree vs HEAD (" + countFiles(files.length) + ")",
-      files,
-      patch: run("git", ["diff", "HEAD"]).stdout,
-      untracked,
-      note: untracked.length ? untracked.length + " untracked file(s) are linted but absent from fallow's diff" : null,
-    };
-  }
-  if (a.staged) {
-    const files = gitScopeFiles(["diff", "--cached", "--name-only"]) ?? [];
-    return { kind: "staged", label: "staged vs HEAD (" + countFiles(files.length) + ")", files, patch: run("git", ["diff", "--cached"]).stdout };
-  }
-  if (a.commit) {
-    const check = run("git", ["rev-parse", "--verify", "--quiet", a.commit + "^{commit}"]);
-    if (!check.ok) return { kind: "error", label: "commit '" + a.commit + "' not found", files: [], error: true };
-    const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-    const hasParent = run("git", ["rev-parse", "--verify", "--quiet", a.commit + "^"]).ok;
-    const from = hasParent ? a.commit + "^" : EMPTY_TREE;
-    const files = gitScopeFiles(["diff", "--name-only", from, a.commit]) ?? [];
-    const subject = run("git", ["log", "-1", "--pretty=%h %s", a.commit]).stdout.trim();
-    return { kind: "commit", label: "commit " + subject, files, patch: run("git", ["diff", from, a.commit]).stdout, base: hasParent ? a.commit + "^" : null };
-  }
-  if (a.pr) {
-    const gh = run("gh", ["pr", "diff", String(a.pr), "--name-only"]);
-    if (!gh.ok) return { kind: "error", label: "gh pr diff " + a.pr + " failed: " + (gh.stderr || "").trim().split("\n")[0].slice(0, 140), files: [], error: true };
-    const files = [...new Set(tsPaths(gh.stdout.split("\n")))];
-    return { kind: "pr", label: "pull request #" + a.pr + " (" + countFiles(files.length) + ")", files, patch: run("gh", ["pr", "diff", String(a.pr)]).stdout };
-  }
-  if (a.base) {
-    const check = run("git", ["rev-parse", "--verify", "--quiet", a.base + "^{commit}"]);
-    if (!check.ok) return { kind: "error", label: "base ref '" + a.base + "' not found", files: [], error: true };
-    const mb = run("git", ["merge-base", a.base, "HEAD"]);
-    const base = mb.ok ? mb.stdout.trim() : a.base;
-    const files = gitScopeFiles(["diff", "--name-only", base + "...HEAD"]) ?? [];
-    return { kind: "base", label: "branch vs " + a.base + " (" + countFiles(files.length) + ")", files, patch: run("git", ["diff", base + "...HEAD"]).stdout, base };
-  }
+function changedScope(): Scope {
+  const tracked = gitScopeFiles(["diff", "--name-only", "HEAD"]) ?? [];
+  const untracked = gitScopeFiles(["ls-files", "--others", "--exclude-standard"]) ?? [];
+  const files = [...new Set([...tracked, ...untracked])];
+  return {
+    kind: "changed",
+    label: "working tree vs HEAD (" + countFiles(files.length) + ")",
+    files,
+    patch: run("git", ["diff", "HEAD"]).stdout,
+    untracked,
+    note: untracked.length ? untracked.length + " untracked file(s) are linted but absent from fallow's diff" : null,
+  };
+}
+
+function stagedScope(): Scope {
+  const files = gitScopeFiles(["diff", "--cached", "--name-only"]) ?? [];
+  return { kind: "staged", label: "staged vs HEAD (" + countFiles(files.length) + ")", files, patch: run("git", ["diff", "--cached"]).stdout };
+}
+
+function commitScope(commit: string): Scope {
+  const check = run("git", ["rev-parse", "--verify", "--quiet", commit + "^{commit}"]);
+  if (!check.ok) return { kind: "error", label: "commit '" + commit + "' not found", files: [], error: true };
+  const EMPTY = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+  const hasParent = run("git", ["rev-parse", "--verify", "--quiet", commit + "^"]).ok;
+  const from = hasParent ? commit + "^" : EMPTY;
+  const files = gitScopeFiles(["diff", "--name-only", from, commit]) ?? [];
+  const subject = run("git", ["log", "-1", "--pretty=%h %s", commit]).stdout.trim();
+  return { kind: "commit", label: "commit " + subject, files, patch: run("git", ["diff", from, commit]).stdout, base: hasParent ? commit + "^" : null };
+}
+
+function prScope(pr: string): Scope {
+  const gh = run("gh", ["pr", "diff", String(pr), "--name-only"]);
+  if (!gh.ok) return { kind: "error", label: "gh pr diff " + pr + " failed: " + ((gh.stderr || "").trim().split("\n")[0] ?? "").slice(0, 140), files: [], error: true };
+  const files = [...new Set(tsPaths(gh.stdout.split("\n")))];
+  return { kind: "pr", label: "pull request #" + pr + " (" + countFiles(files.length) + ")", files, patch: run("gh", ["pr", "diff", String(pr)]).stdout };
+}
+
+function baseScope(ref: string): Scope {
+  const check = run("git", ["rev-parse", "--verify", "--quiet", ref + "^{commit}"]);
+  if (!check.ok) return { kind: "error", label: "base ref '" + ref + "' not found", files: [], error: true };
+  const mb = run("git", ["merge-base", ref, "HEAD"]);
+  const base = mb.ok ? mb.stdout.trim() : ref;
+  const files = gitScopeFiles(["diff", "--name-only", base + "...HEAD"]) ?? [];
+  return { kind: "base", label: "branch vs " + ref + " (" + countFiles(files.length) + ")", files, patch: run("git", ["diff", base + "...HEAD"]).stdout, base };
+}
+
+function resolveGitScope(args: Args): Scope | null {
+  if (args.changed) return changedScope();
+  if (args.staged) return stagedScope();
+  if (args.commit) return commitScope(args.commit);
+  if (args.pr) return prScope(args.pr);
+  if (args.base) return baseScope(args.base);
   return null;
 }
 
@@ -297,49 +312,51 @@ function inScope(scope: Scope | null, file: string | null | undefined): boolean 
 }
 
 // Unified diff → { added: Map<file, Set<line>>, newFiles: Set<file> } for new-file line numbers.
-export function parseDiff(patch: string | null | undefined): DiffData {
-  const added = new Map<string, Set<number>>();
-  const newFiles = new Set<string>();
-  let file: string | null = null;
-  let newLine = 0;
-  let inHunk = false;
-  for (const line of (patch || "").split("\n")) {
-    if (line.startsWith("diff --git ")) {
-      const m = line.match(/ b\/(.+)$/);
-      file = m?.[1] ?? null;
-      inHunk = false;
-      continue;
-    }
-    if (line.startsWith("new file mode") && file) { newFiles.add(file); continue; }
-    if (line.startsWith("+++ ")) {
-      const p = line.slice(4).trim();
-      file = p === "/dev/null" ? null : p.replace(/^b\//, "");
-      inHunk = false;
-      continue;
-    }
-    if (line.startsWith("@@")) {
-      const m = line.match(/\+(\d+)(?:,(\d+))?/);
-      const lineNo = m?.[1];
-      if (lineNo !== undefined) { newLine = Number(lineNo); inHunk = true; }
-      continue;
-    }
-    if (!inHunk || !file) continue;
-    if (line.startsWith("+")) {
-      const set = added.get(file) ?? new Set<number>();
-      set.add(newLine);
-      added.set(file, set);
-      newLine++;
-    } else if (line.startsWith("-")) {
-      // deleted line: new-file numbering does not advance
-    } else if (line.startsWith(" ")) {
-      newLine++;
-    } else if (line.startsWith("\\")) {
-      // "\ No newline at end of file"
-    } else {
-      inHunk = false;
-    }
+type DiffState = { diff: DiffData; file: string | null; newLine: number; inHunk: boolean };
+
+function applyDiffHeader(state: DiffState, line: string): boolean {
+  if (line.startsWith("diff --git ")) {
+    state.file = line.match(/ b\/(.+)$/)?.[1] ?? null;
+    state.inHunk = false;
+    return true;
   }
-  return { added, newFiles };
+  if (line.startsWith("new file mode")) {
+    if (state.file) state.diff.newFiles.add(state.file);
+    return true;
+  }
+  if (line.startsWith("+++ ")) {
+    const path = line.slice(4).trim();
+    state.file = path === "/dev/null" ? null : path.replace(/^b\//, "");
+    state.inHunk = false;
+    return true;
+  }
+  if (line.startsWith("@@")) {
+    const lineNo = line.match(/\+(\d+)(?:,(\d+))?/)?.[1];
+    if (lineNo !== undefined) { state.newLine = Number(lineNo); state.inHunk = true; }
+    return true;
+  }
+  return false;
+}
+
+function applyDiffContent(state: DiffState, line: string): void {
+  if (!state.inHunk || !state.file) return;
+  if (line.startsWith("+")) {
+    const set = state.diff.added.get(state.file) ?? new Set<number>();
+    set.add(state.newLine);
+    state.diff.added.set(state.file, set);
+    state.newLine++;
+    return;
+  }
+  if (line.startsWith(" ")) { state.newLine++; return; }
+  if (!line.startsWith("-") && !line.startsWith("\\")) state.inHunk = false;
+}
+
+export function parseDiff(patch: string | null | undefined): DiffData {
+  const state: DiffState = { diff: { added: new Map(), newFiles: new Set() }, file: null, newLine: 0, inHunk: false };
+  for (const line of (patch || "").split("\n")) {
+    if (!applyDiffHeader(state, line)) applyDiffContent(state, line);
+  }
+  return state.diff;
 }
 
 function relPath(file: string | null | undefined): string {
@@ -567,6 +584,31 @@ function buildChecks(vLint: OxlintResult, vTsc: TscResult): Check[] {
   ];
 }
 
+function lintCheckInfo(c: Check): string {
+  return c.findings + " " + (c.findings === 1 ? "finding" : "findings") + " (" + c.fix + " fix, " + c.existing + " existing) / " + c.files + " file" + (c.files === 1 ? "" : "s");
+}
+
+function typecheckInfo(c: Check): string {
+  if (c.outcome === "issues") {
+    const total = c.issuesTotal != null && c.issuesTotal !== c.issues ? " of " + c.issuesTotal + " repo-wide" : "";
+    return c.issues + " issue" + (c.issues === 1 ? "" : "s") + total + typecheckGaps(c);
+  }
+  return c.outcome === "partial" ? "type-check incomplete" + typecheckGaps(c) : "clean" + typecheckGaps(c);
+}
+
+function typecheckGaps(c: Check): string {
+  let info = "";
+  if (c.unresolvedImports) info += ", " + c.unresolvedImports + " unresolved imports";
+  if (c.strictGaps) info += ", " + c.strictGaps + " strict gaps";
+  return info;
+}
+
+function checkInfo(c: Check): string {
+  if (c.name === "lint") return lintCheckInfo(c);
+  if (c.name === "typecheck") return typecheckInfo(c);
+  return c.outcome;
+}
+
 function renderTextReport(input: {
   scope: Scope | null; info: Info; fix: PubFinding[]; existing: PubFinding[]; checks: Check[]; notes: string[]; status: Status; coveragePartial: boolean;
 }): void {
@@ -585,16 +627,9 @@ function renderTextReport(input: {
     if (c.outcome === "skipped") return "  " + name + " skipped       " + c.reason;
     if (c.outcome === "failed") return "  " + name + " failed        " + c.reason;
     const ms = secs(c.ms).padStart(6);
-    let info = "";
-    if (c.name === "lint") info = c.findings + " " + (c.findings === 1 ? "finding" : "findings") + " (" + c.fix + " fix, " + c.existing + " existing) / " + c.files + " file" + (c.files === 1 ? "" : "s");
-    else if (c.name === "typecheck") {
-      info = c.outcome === "issues" ? c.issues + " issue" + (c.issues === 1 ? "" : "s") + (c.issuesTotal != null && c.issuesTotal !== c.issues ? " of " + c.issuesTotal + " repo-wide" : "")
-        : c.outcome === "partial" ? "type-check incomplete" : "clean";
-      if (c.unresolvedImports) info += ", " + c.unresolvedImports + " unresolved imports";
-      if (c.strictGaps) info += ", " + c.strictGaps + " strict gaps";
-    } else info = c.outcome;
-    return "  " + name + " " + c.outcome.padEnd(8) + " " + ms + "  " + info;
+    return "  " + name + " " + c.outcome.padEnd(8) + " " + ms + "  " + checkInfo(c);
   };
+
   const section = (title: string, list: PubFinding[]): void => {
     if (!list.length) return;
     console.log(title + " (" + list.length + ")");
