@@ -1,6 +1,6 @@
 ---
 name: tailwind-maintainable-code
-description: "Write and review maintainable Tailwind v4: 11 rules on theme scale vs arbitrary values, never building class names dynamically, @apply restraint, conditional classes via cn()/cva, unknown/conflicting/deprecated classes, dark mode tokens, no !important utilities, no inline style one-offs, container queries, class ordering and count, logical and shorthand utilities, plus a zero-install class-validation loop. Use when writing or reviewing Tailwind utility classes in TSX/JSX, Tailwind v4 @theme/@apply CSS, or class helpers. Plain CSS belongs to css-maintainable-code."
+description: "Write and review maintainable Tailwind v4: 12 rules on v4 CSS-first setup, theme scale vs arbitrary values, never building class names dynamically, @apply restraint, conditional classes via cn()/cva, unknown/conflicting/deprecated classes, dark mode tokens, no !important utilities, no inline style one-offs, state variants and container queries, class ordering and count, logical and shorthand utilities, plus a zero-install class-validation loop. Use when writing or reviewing Tailwind utility classes in TSX/JSX, Tailwind v4 @theme/@apply CSS, or class helpers. Plain CSS belongs to css-maintainable-code."
 ---
 
 # Tailwind that stays maintainable
@@ -34,17 +34,20 @@ status is `attention` (coverage partial); an interrupted run never claims clean.
 
 The report prints `FIX` (new in the change), `EXISTING` (already there), `CHECKS` and `RESULT`:
 `clean`, `attention` (only existing findings, skipped check or partial coverage) or `fix` (exit 1). Codes
-are this skill's rule tags: `t1`..`t11`.
+are this skill's rule tags: `t1`..`t12`.
 
 **The loop is a filter, not the review.** `tailwind` mechanically covers t1, t2, t5, t6, t7, t10 and t11.
-t3 (`@apply` restraint), t4 (conditional classes and variants), t8 (inline `style=`) and t9 (container
-queries) are judgement — read the changed classes and CSS yourself against all 11 rules.
+t3 (`@apply` restraint), t4 (conditional classes and variants), t8 (inline `style=`), t9 (state variants
+and layout) and t12 (v4 CSS-first setup) are judgement — read the changed classes and CSS yourself
+against all 12 rules.
 
 ## Guidelines
 
 ### T1. Theme scale first, arbitrary value last
 
-`w-[13px]` is an escape hatch; if a one-off is genuinely needed, add a token to `@theme`.
+`w-[13px]` is an escape hatch; if a one-off is genuinely needed, add a token to `@theme`. Name
+tokens by role (`--color-surface`, `--color-action`, `--radius-card`), keep the scale small, and do not
+quietly grow the default palette screen by screen.
 
 Bad:
 
@@ -62,7 +65,8 @@ Good:
 ### T2. Never build class names dynamically
 
 Tailwind scans source as plain text; interpolated fragments never generate CSS. Map props to complete
-class strings; register extra sources with `@source` (v4), not a v3 safelist.
+class strings. Automatic detection skips `node_modules` and `.gitignore`d paths; register shared or
+monorepo package sources explicitly with `@source "../node_modules/..."` (v4), not a v3 safelist.
 
 Bad:
 
@@ -83,7 +87,9 @@ const colorVariants = {
 ### T3. Prefer components and utilities to `@apply`
 
 `@apply` is a narrow, documented exception for custom CSS or third-party selectors; a reusable UI piece
-is a component or a variant, a new primitive is `@utility`.
+is a component or a variant, a new primitive is `@utility`. When the same class list repeats across
+templates, extract the component — a long class list in one named component is not a problem by itself;
+repeating it in six places is.
 
 Bad:
 
@@ -111,10 +117,17 @@ const button = cva("btn", {
 <button className={cn(button({ size }), active && "btn-active")} />
 ```
 
+`cn()` handles conditional composition and Tailwind-aware conflict merging (`tailwind-merge`); it does
+not replace a component API. Expose fixed variants instead of letting callers override internals with a
+`className` prop, and do not assume a merge helper understands every custom scale or arbitrary value.
+If callers need to override many internal classes for a common state, add an explicit variant.
+
 ### T5. No unknown, conflicting or deprecated classes
 
 `itms-center` is a silent no-op; `text-red-500 text-blue-500` conflict; v4 renamed utilities
-(`flex-grow` → `grow`). The loop reports these with suggestions.
+(`flex-grow` → `grow`, `shadow-sm` → `shadow-xs`, `blur-sm` → `blur-xs`, `rounded-sm` → `rounded-xs`,
+`bg-gradient-to-*` → `bg-linear-to-*`), and opacity utilities moved to slash syntax (`bg-blue-500/50`,
+not `bg-opacity-*`). The loop reports these with suggestions where the analyzer can see them.
 
 Bad:
 
@@ -144,7 +157,8 @@ Good:
 
 ### T7. No `!important` utilities
 
-`!text-red-500` hides a specificity problem; fix the cascade instead.
+`!text-red-500` hides a specificity problem; fix the cascade or component API instead. Never set a
+global `important: true` / `@import "tailwindcss" important` to win the same fight.
 
 Bad:
 
@@ -177,7 +191,10 @@ Good:
 
 ### T9. Container queries for components, mobile-first breakpoints for the page
 
-A component's internal layout should respond to its own width, not the viewport.
+A component's internal layout should respond to its own width, not the viewport. Use built-in variants for
+states instead of custom CSS or state classes: `hover:`, `focus-visible:`, `disabled:`, `aria-*:`,
+`data-*:`, `group-*:`, `peer-*:`, `odd:`/`even:`. Keep focus visible, pair colour with text or an icon,
+and cover empty, error and long-content states.
 
 Bad:
 
@@ -195,8 +212,9 @@ Good:
 
 ### T10. Let the formatter order classes; keep class count sane
 
-Sort classes with the formatter; don't hand-sort; declare class helpers (`cn`, `cva`, `clsx`) in the
-settings; split components that need an unwieldy class string.
+Sort classes with the formatter/prettier plugin; don't hand-sort; declare class helpers (`cn`, `cva`,
+`clsx`) in the settings. A long class list in one well-named component is fine; repeating that list
+across templates or splitting a component into one-prop wrappers is the smell.
 
 Bad:
 
@@ -224,6 +242,33 @@ Good:
 <div className="ms-4 me-2 my-4 size-4" />
 ```
 
+### T12. Use Tailwind v4 CSS-first setup and v4 syntax
+
+Tailwind v4 is CSS-first: import with `@import "tailwindcss"` (not `@tailwind base/components/utilities`),
+define design tokens in `@theme` instead of `tailwind.config.js` (keep a JS config only for genuinely
+dynamic or plugin configuration), and define custom utilities with `@utility`, not `@layer utilities`.
+Let the v4 integration handle imports and autoprefixing; do not keep a v3 `postcss-import` +
+autoprefixer chain or ship the Play CDN in production. Do not disable Preflight reflexively to fix one
+reset difference — override the specific element; disabling it globally is a deliberate compatibility
+decision.
+
+Bad:
+
+```css
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+@layer utilities { .content-auto { content-visibility: auto; } }
+```
+
+Good:
+
+```css
+@import "tailwindcss";
+@theme { --color-brand: #3b82f6; }
+@utility content-auto { content-visibility: auto; }
+```
+
 ## Common rationalizations
 
 | Rationalization | Reality |
@@ -234,9 +279,16 @@ Good:
 | "`!text-red-500` is the quick fix" | It hides a cascade problem; fix the source or use a token. |
 | "The inline style is dynamic" | Static one-offs belong in utilities; inline styles are only for runtime values. |
 | "The analyzer didn't flag it, so the class works" | The analyzer needs installed Tailwind v4 and its plugin; if it skipped, the result is `attention`, not proof. |
+| "Keep `tailwind.config.js` and the old directives; v4 still reads them" | v4 theme customization lives in `@theme`; mixing v3 setup yields ignored config and missing utilities. |
+| "Disable Preflight to stop the reset surprises" | Override the specific element; disabling the base layer is a compatibility decision, not a default. |
+| "A `className` prop is enough customization" | Arbitrary overrides hide the component API and fight merge tools; expose explicit variants. |
 
 ## Red flags
 
+- `@tailwind` directives, `@layer utilities` for new utilities, or `tailwind.config.js` still owning theme tokens in a v4 project.
+- v3 leftovers such as `bg-opacity-*`, `bg-gradient-to-*`, or `shadow-sm` where `shadow-xs` was meant.
+- A global `important: true` flag or `@import "tailwindcss" important` used to win a specificity fight.
+- The same class list copied across templates instead of a component or variant; `className` escape hatches overriding internals.
 - Arbitrary value brackets repeated across components; hardcoded colours or hex values in classes.
 - Template-literal or string-concatenated class names; class maps built from fragments.
 - Long class strings (more than ~15 classes) or hand-sorted class order.
@@ -250,10 +302,11 @@ Good:
 Run the loop first, then read the diff against the rules it cannot check.
 
 - [ ] Ran `npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts` for the change scope; every `FIX` item is resolved or justified. A skipped check (`attention`) is reported as incomplete, not clean.
-- [ ] Checked all 11 rules, including the judgement items with no mechanical check (t3, t4, t8, t9).
+- [ ] Checked all 12 rules, including the judgement items with no mechanical check (t3, t4, t8, t9, t12).
 - [ ] Classes are complete static strings from the theme scale; arbitrary values are justified tokens added to `@theme`.
 - [ ] `@apply` limited to documented exceptions; conditional classes via `cn()`/`cva`; no static inline `style=`.
-- [ ] Components use container queries; theme tokens drive dark mode; no `!important` utilities; logical and shorthand utilities used.
+- [ ] v4 CSS-first setup is used (`@import "tailwindcss"`, `@theme`, `@utility`, slash opacity, v4 utility names); Preflight is not disabled without a documented reason.
+- [ ] Components use state variants and container queries; theme tokens drive dark mode; no `!important` utilities; logical and shorthand utilities used; repeated class lists are extracted into components or variants.
 - [ ] Structural findings name the move (extract component/variant, add `@utility`, replace dynamic class map), not just the smell.
 
 ## See also
