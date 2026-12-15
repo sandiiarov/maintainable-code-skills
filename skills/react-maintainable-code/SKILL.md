@@ -1,13 +1,14 @@
 ---
 name: react-maintainable-code
-description: "Write and review maintainable React (19+) code: 14 focused rules on state, effects, hooks, component APIs, keys, refs, forms and actions, accessibility and server/client boundaries, plus a zero-install quality loop that reports what a change introduced. Use when writing, editing, or reviewing .tsx/.jsx components, hooks, context, forms, or React state — including React Compiler-era memoisation questions. Not for React Native or performance-only tuning."
+description: "Write and review maintainable React (19+) code: 13 focused client-rendering rules on state, effects, hooks, component APIs, keys, refs, forms and actions, and accessibility, plus a zero-install quality loop that reports what a change introduced and references for SSR, Next.js and TanStack Start. Use when writing, editing, or reviewing .tsx/.jsx components, hooks, context, forms, React state or server/client boundaries — including React Compiler-era memoisation questions. Not for React Native or performance-only tuning."
 ---
 
 # React that stays maintainable
 
 React's slop is rarely a crash. It is state that mirrors other state, an effect that does render work,
-five boolean props on one component, an array index used as a key, and a client boundary that drags
-half the server tree with it. These rules are the taste the React compiler cannot enforce.
+five boolean props on one component, an array index used as a key, and a form written as six booleans.
+These rules are the taste the React compiler cannot enforce. They cover client-rendered components;
+SSR, hydration and framework specifics live in `references/`.
 
 Follow them in new code **and** in edits; where the repo already differs, the repo wins — say so.
 
@@ -36,13 +37,22 @@ It uses its own `references/lint.json` and `references/metrics.json`, never the 
 nothing to the repo, and needs no `node_modules` for the default checks. The report prints `FIX` (new
 in the change), `EXISTING` (already there), `HOTSPOTS`, `CHECKS`, and `RESULT`: `clean`,
 `attention` (only existing findings or incomplete coverage) or `fix` (exit 1). Codes are this skill's
-rule tags: `r1`..`r14`.
+rule tags: `r1`..`r13`, plus `r14` for the server/client boundary in `references/ssr.md`.
 
 **The loop is a filter, not the review.** `lint` covers r1, r5, r6, r8, r9, r10, r11 (and r12 with the
-jsx-a11y subset); `metrics`/`audit` cover r13 and prop-flow via the React/Next plugin; `typecheck`
-covers prop types. r2 (effect hygiene), r3 (state shape), r4 (variant APIs), r7 (component boundaries),
-the rest of r12, and r14 (forms and actions) are judgement — after the loop, read the changed code
-yourself against all 14 rules.
+jsx-a11y subset); `metrics`/`audit` cover r7 complexity and prop-flow rules; `typecheck` covers prop
+types. r2 (effect hygiene), r3 (state shape), r4 (variant APIs), most of r7 (component boundaries), the
+rest of r12, and r13 (forms and actions) are judgement — after the loop, read the changed code yourself
+against all 13 rules.
+
+## Rendering outside the client
+
+The rules in this file are client-rendering guidelines. When the change also renders on the server or
+uses a framework, read the matching reference before reviewing:
+
+- `references/ssr.md` — hydration, the server/client boundary (R14), serialised props, streaming, server-side security.
+- `references/nextjs.md` — Next.js App Router: Server Components, `"use client"` placement, caching, Server Actions, metadata and assets.
+- `references/tanstack-start.md` — TanStack Start: isomorphic code, server functions, loaders, environment boundaries, selective SSR, code splitting.
 
 ## Guidelines
 
@@ -346,38 +356,11 @@ errors with `aria-describedby`, and announce validation with `role="alert"`/`ari
 targets at least 24×24px (44×44px comfortable) and give icon-only controls an `sr-only` or `aria-label`
 name.
 
-### R13. Respect the server/client boundary
+### R13. Use React 19 Actions for forms and optimistic UI
 
-`"use client"` / `"use server"` are the first statement; no server-only exports from client files; no
-barrels that mix client and server modules; only serialisable, minimal props cross to the client.
-
-Bad:
-
-```tsx
-"use client";
-export const metadata = { title: "Orders" };     // server-only export in a client file
-// passes the whole 400-row dataset to a client component
-```
-
-Good:
-
-```tsx
-// server component imports the client leaf only where interaction starts
-import { OrderFilter } from "./OrderFilter";
-export const metadata = { title: "Orders" };
-export default function Orders({ rows }: { rows: Order[] }) {
-  return <OrderFilter options={rows.map((r) => r.status)} />;
-}
-```
-
-`"use server"` marks a Server Function/mutation — not a read and not a Server Component. Every Server
-Function is a public endpoint: validate its arguments and check authorization inside it. Pass Server
-Functions to `<form action>` for progressive enhancement, or call them in a Transition outside forms.
-Read secrets from runtime config, never hardcode them.
-
-### R14. Use React 19 Actions for forms and optimistic UI
-
-Let the platform own submission, pending and error state instead of hand-rolling booleans.
+Let the platform own submission, pending and error state instead of hand-rolling booleans. An action is
+any async function; when it runs on the server, validation and authorization belong at that boundary
+(`references/ssr.md`).
 
 Bad:
 
@@ -414,9 +397,10 @@ final state. Cover submit, pending, validation, failure and success states.
 ## Project baseline
 
 React 19 + TypeScript strict; enable React Compiler in new projects and use the latest hooks lint rules
-without disabling them. Run the compiler over new components where available and keep `"use client"` at
-the smallest interactive leaf. Prefer `<Context value>` and a `ref` prop; don't rely on `forwardRef` or
-`defaultProps` for new components unless the library must support older React.
+without disabling them. Run the compiler over new components where available. Prefer `<Context value>`
+and a `ref` prop; don't rely on `forwardRef` or `defaultProps` for new components unless the library
+must support older React. When the app renders on the server or uses a framework, also read the matching
+reference in `references/`.
 
 ## Common rationalizations
 
@@ -427,11 +411,11 @@ the smallest interactive leaf. Prefer `<Context value>` and a `ref` prop; don't 
 | "The flag combinations are fine in practice" | Boolean prop piles and flag state admit impossible modes; encode the valid variants. |
 | "Index keys are fine, the list is static" | "Static" lists get sorted or filtered; keys from identity prevent state hopping. |
 | "As long as it renders, a clickable div is fine" | Keyboard and screen-reader users get no control; use `<button>` and labels. |
-| "I'll put 'use client' at the page level" | That drags the tree into the client bundle; put it at the smallest interactive leaf. |
-| "Server Functions are internal so input checks are optional" | Every Server Function is a public endpoint; validate arguments and authorize inside it. |
 | "An effect is fine for resetting child state" | Use a `key` change; an effect reset renders stale state first and runs an extra pass. |
 | "`{count && <Badge />}` is fine" | When `count` is `0`, React renders the text `0`; use a ternary or Boolean. |
 | "A compound widget needs render props or boolean modes" | Shared context plus children composes without flags; the provider owns state. |
+| "A submit handler with `pending` and `error` booleans is clearer" | `useActionState` tracks pending, result and errors together; hand-rolled flags drift and forget double-submit. |
+| "Optimistic updates can skip the rollback path" | A failed action must restore or reconcile the optimistic value; the action result owns the final state. |
 
 ## Red flags
 
@@ -442,24 +426,24 @@ the smallest interactive leaf. Prefer `<Context value>` and a `ref` prop; don't 
 - A component that fetches, transforms and renders several concerns with no named extracted piece.
 - Clickable `<div>`/`<span>`, unlabelled icons or inputs, missing `alt`, no focus path; tiny touch targets; errors not connected with `aria-describedby`/`role="alert"`.
 - Components declared inside another component; `renderX` props or boolean modes on multi-part widgets; server data in a client store.
-- `{value && <Node />}` rendering a stray `0`; form submissions with hand-rolled pending/error booleans.
-- `"use server"` on reads or unvalidated/unauthenticated Server Function arguments; hardcoded secrets.
-- `"use client"` at a route/page root, server-only exports in a client file, or a whole dataset passed to a client leaf.
+- `{value && <Node />}` rendering a stray `0`; form submissions with hand-rolled pending/error booleans; optimistic state that never rolls back on failure.
 
 ## Verification
 
 Run the loop first, then read the diff against rules the loop cannot check.
 
 - [ ] Ran the scope loop (`npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts`); every `FIX` item is resolved or justified, and `EXISTING` is mentioned only in touched code.
-- [ ] Checked all 14 rules, including the judgement items with no mechanical check (r2, r3, r4, r7, r12, r14).
+- [ ] Checked all 13 rules, including the judgement items with no mechanical check (r2, r3, r4, r7, r12, r13).
 - [ ] State is derived during render or lives in the smallest suitable home; props and state are valid variants; keys come from identity.
 - [ ] Effects only synchronise with an external system and clean up; refs are not read/written during render.
 - [ ] Loading, empty, error and success states are explicit; forms use Actions/optimistic state with labels, `aria-describedby` errors and `role="alert"`; keyboard, focus, labels, alt text, touch targets and screen-reader names are present (WAI-ARIA APG for composite widgets).
-- [ ] Client boundaries sit at the smallest interactive leaf; only minimal serialisable props cross them; Server Functions are mutations, validate/authorize their arguments and never contain hardcoded secrets.
-- [ ] Structural findings name the move (split component, extract hook, replace flags with a union, move boundary), not just the smell.
+- [ ] Actions own submission, pending, error and result state; optimistic updates reconcile on failure; labels, `aria-describedby` errors and `role="alert"` are present.
+- [ ] If the change touches SSR, hydration, Next.js or TanStack Start, the matching reference checklist was walked (`references/ssr.md` R14, `references/nextjs.md`, `references/tanstack-start.md`).
+- [ ] Structural findings name the move (split component, extract hook, replace flags with a union, move state), not just the smell.
 
 ## See also
 
 Typing, errors and module rules outside React: `typescript-maintainable-code` skill. Tokens and
 styles: `css-maintainable-code` and `tailwind-maintainable-code` skills. Test files:
-`vitest-maintainable-code` skill.
+`vitest-maintainable-code` skill. Server rendering, hydration and framework specifics:
+`references/ssr.md`, `references/nextjs.md`, `references/tanstack-start.md`.

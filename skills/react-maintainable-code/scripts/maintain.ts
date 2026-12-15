@@ -775,7 +775,7 @@ function stepReactDoctor(): DeepResult {
     const introduced = state.scope && state.scope.kind === "base" ? true : introducedByDiff(file, line || 0);
     let guideline: string | null = d.rule ? DOCTOR_TAGS[d.rule] ?? null : null;
     if (!guideline && d.category === "Accessibility") guideline = "r12";
-    if (!guideline && d.category === "Security") guideline = "r13";
+    if (!guideline && d.category === "Security") guideline = "r14";
     return { source: "fallow", file, line, rule: "deep/" + (d.rule || ""), guideline, message: d.message || "", help: d.help || null, introduced };
   });
   return {

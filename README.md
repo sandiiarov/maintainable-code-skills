@@ -9,7 +9,7 @@ Built for any agent supporting the [Agent Skills](https://agentskills.io) format
 | Skill | Scope | Rules | Review loop |
 |---|---|---|---|
 | [`typescript-maintainable-code`](skills/typescript-maintainable-code/SKILL.md) | TypeScript (`.ts`, `.tsx`), framework-agnostic | 31 guidelines | `lint`, `metrics`, `audit`, `typecheck` |
-| [`react-maintainable-code`](skills/react-maintainable-code/SKILL.md) | React 19+ (`.tsx`, `.jsx`), hooks, context, state, forms and actions, server/client boundaries | 14 rules | `lint`, `metrics`, `audit`, `typecheck`, optional `--effect-rules` / `--react-doctor` |
+| [`react-maintainable-code`](skills/react-maintainable-code/SKILL.md) | React 19+ (`.tsx`, `.jsx`), hooks, context, state, forms and actions; SSR, Next.js and TanStack Start in references | 13 rules (+ R14 SSR) | `lint`, `metrics`, `audit`, `typecheck`, optional `--effect-rules` / `--react-doctor` |
 | [`css-maintainable-code`](skills/css-maintainable-code/SKILL.md) | CSS, CSS modules, CSS-in-JS, design tokens, selector discipline, naming and ownership, touch targets | 15 rules | `styles` (health, token drift, dead CSS, broken references, duplicate blocks, selector complexity) |
 | [`tailwind-maintainable-code`](skills/tailwind-maintainable-code/SKILL.md) | Tailwind CSS-first setup, utility classes in TSX/JSX, `@theme`/`@apply` CSS, class helpers, state variants | 12 rules | `tailwind` (class validation; needs Tailwind 4.1.15+ and its analyzer installed) |
 | [`vitest-maintainable-code`](skills/vitest-maintainable-code/SKILL.md) | Vitest test files (`*.test.*`, `*.spec.*`, `__tests__/`), mocks, fixtures, snapshots, test contract | 11 rules | `lint`, `typecheck` |
@@ -32,7 +32,7 @@ Or with the `skills` CLI:
 npx skills add sandiiarov/maintainable-code-skills -s '*' -g -a pi
 ```
 
-Each skill directory contains `SKILL.md`, `references/` (pinned analyzer configs) and `scripts/maintain.ts` (the review loop).
+Each skill directory contains `SKILL.md`, `references/` (pinned analyzer configs plus, where relevant, SSR/framework references) and `scripts/maintain.ts` (the review loop).
 
 ## The review loop
 
@@ -104,7 +104,7 @@ skills/
     scripts/maintain.ts
   react-maintainable-code/
     SKILL.md
-    references/{lint.json,metrics.json}
+    references/{lint.json,metrics.json,ssr.md,nextjs.md,tanstack-start.md}
     scripts/maintain.ts
   css-maintainable-code/
     SKILL.md
