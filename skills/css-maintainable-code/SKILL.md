@@ -1,6 +1,6 @@
 ---
 name: css-maintainable-code
-description: "Write and review maintainable CSS: 14 rules on design tokens, relative units, logical properties, clamp() fluid sizes, specificity and lean selectors, dead styles, broken references, duplicate blocks, hover and active states, focus, reduced motion, overflow clip, layout and container queries, never undoing styles, and class naming and ownership, plus a zero-install styling loop (styling health, token drift, dead CSS, broken references, duplicate blocks, selector complexity). Use when writing or reviewing .css/.scss/.sass/.less/.module.css files, CSS-in-JS, or design tokens. Tailwind utility classes belong to tailwind-maintainable-code."
+description: "Write and review maintainable CSS: 15 rules on design tokens, relative units, logical properties, clamp() fluid sizes, specificity and lean selectors, dead styles, broken references, duplicate blocks, hover and active states, focus, reduced motion, overflow clip, layout and container queries, never undoing styles, class naming and ownership, and touch targets, plus a zero-install styling loop (styling health, token drift, dead CSS, broken references, duplicate blocks, selector complexity). Use when writing or reviewing .css/.scss/.sass/.less/.module.css files, CSS-in-JS, or design tokens. Tailwind utility classes belong to tailwind-maintainable-code."
 ---
 
 # CSS that stays maintainable
@@ -35,11 +35,11 @@ whole-repo runs cover CSS files; Tailwind class usage belongs to `tailwind-maint
 
 The report prints `FIX` (new in the change), `EXISTING` (already there), `STYLES` (score and counts by
 code), `CHECKS` and `RESULT`: `clean`, `attention` (only existing findings or incomplete coverage) or
-`fix` (exit 1). Codes are this skill's rule tags: `c1`..`c14`.
+`fix` (exit 1). Codes are this skill's rule tags: `c1`..`c15`.
 
 **The loop is a filter, not the review.** `styles` mechanically covers c1 (hardcoded values in CSS), c4,
-c5, c6 and c7. c2, c3, c8, c9, c10, c11, c12, c13 and c14 are judgement — read the changed CSS yourself
-against all 14 rules.
+c5, c6 and c7. c2, c3, c8, c9, c10, c11, c12, c13, c14 and c15 are judgement — read the changed CSS
+yourself against all 15 rules.
 
 ## Guidelines
 
@@ -47,7 +47,8 @@ against all 14 rules.
 
 Colour, space, radius, type and shadows come from tokens (`@theme` or custom properties, `oklch()` /
 `color-mix()`); hardcoded literals are documented exceptions. Don't promote every coincidentally equal
-literal — semantic equality is the test. Validate `oklch`/`color-mix()` output for contrast. Prefer
+literal — semantic equality is the test. Validate `oklch`/`color-mix()` output for contrast, declare
+`color-scheme`, and re-check contrast whenever tokens or themes change. Prefer
 relative units (`rem`, `em`, unitless `line-height`, `%`, `fr`) over fixed `px` for type and spacing,
 and never keep a magic number just because it happens to work.
 
@@ -242,8 +243,9 @@ Good:
 No margin/absolute hacks for flow; z-index from a scale (never 9999); component responsiveness with
 @container, page-level with mobile-first breakpoints; `aspect-ratio`/`object-fit` for media. Size
 reusable components by content and padding (`min-width`/`max-width`, `fit-content`) instead of fixed
-width/height; let the layout parent own placement and spacing; fix layout with grid/flex/gap, never
-negative-margin brute force.
+width/height; let the layout parent own placement and spacing, using `gap` on the flex/grid parent rather
+than child margins; fix layout with grid/flex/gap, never negative-margin brute force. Use `dvh`/`svh`
+rather than `100vh` for full-height mobile layouts.
 
 Bad:
 
@@ -308,6 +310,25 @@ Good:
 .button--danger { background: var(--color-danger); }
 ```
 
+### C15. Make interactive targets large enough for touch and keyboard
+
+Size targets for coarse pointers: at least 24×24px (WCAG 2.5.8) and 44×44px comfortable, with spacing
+between adjacent targets; scale up under `@media (pointer: coarse)`. Never hide the only affordance behind
+hover or use a tiny icon hit area; pair colour with text or an icon and keep focus visible.
+
+Bad:
+
+```css
+.icon-button { width: 16px; height: 16px; }
+```
+
+Good:
+
+```css
+.icon-button { min-width: 44px; min-height: 44px; }
+@media (pointer: coarse) { .icon-button { min-width: 48px; min-height: 48px; } }
+```
+
 ## Common rationalizations
 
 | Rationalization | Reality |
@@ -321,6 +342,7 @@ Good:
 | "Overriding the base rule with a reset class is faster" | Undoing styles deepens the cascade; move base declarations to a shared class and add a modifier. |
 | "The page needs a tweak here" | Style the component that owns the element, not the page context; context overrides create hidden coupling. |
 | "`&-bar` keeps the namespace DRY" | Generated class names vanish from search; spell full class names or follow the project convention. |
+| "The icon button looks fine at 16px" | Coarse pointers need 24–44px targets with spacing; tiny hit areas are unusable on touch. |
 
 ## Red flags
 
@@ -334,18 +356,20 @@ Good:
 - Orphan classes, unused `@theme` tokens or `@keyframes`; duplicate declaration blocks.
 - `overflow: hidden` used only for clipping; pixel-perfect `top/left` positioning for flow.
 - Unguarded `:hover` rules; colour as the only state indicator.
+- Interactive targets under 24×24px or crowded together; hover-only affordances; `100vh` instead of `dvh`; sibling spacing via child margins instead of parent `gap`.
 
 ## Verification
 
 Run the loop first, then read the diff against the rules it cannot check.
 
 - [ ] Ran `npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts` for the change scope; every `FIX` item is resolved or justified.
-- [ ] Checked all 14 rules, including the judgement items with no mechanical check (c2, c3, c8, c9, c10, c11, c12, c13, c14).
+- [ ] Checked all 15 rules, including the judgement items with no mechanical check (c2, c3, c8, c9, c10, c11, c12, c13, c14, c15).
 - [ ] Every value is a token or a documented exception; relative units/unitless line-height used; logical properties used; fluid sizing via one `clamp()` token.
 - [ ] Specificity is low: no `!important`, ids, qualified/universal/extra selectors, or nesting past three levels; duplicate blocks share a token or class.
 - [ ] No rules undo earlier styles; variants extend shared classes; no shorthand silently resets sub-properties.
 - [ ] Class names are descriptive, namespaced and searchable; styles live with their owning component; sheets are ordered base → tokens → utilities → layout → components and non-obvious decisions have comments.
-- [ ] Hover/active/focus/reduced-motion states are covered; contrast validated for new `oklch()`/`color-mix()` values.
+- [ ] Hover/active/focus/reduced-motion states are covered; contrast validated for new `oklch()`/`color-mix()` values and after theme changes; `color-scheme` declared.
+- [ ] Interactive targets meet minimum size/spacing on coarse pointers; sibling spacing uses parent `gap`; full-height layouts use `dvh`/`svh`.
 - [ ] Dead styles removed only after checking route/state/external consumers.
 - [ ] Structural findings name the move (extract token, add layer, replace class, move styles to the owner), not just the smell.
 

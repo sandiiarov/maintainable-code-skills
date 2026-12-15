@@ -62,11 +62,16 @@ Good:
 // or add a token: @theme { --spacing-badge: 13px; } then p-[var(--spacing-badge)]
 ```
 
+Flag unused theme tokens, but check dynamic class maps and variant configs before deleting one — a
+literal search misses generated usage.
+
 ### T2. Never build class names dynamically
 
 Tailwind scans source as plain text; interpolated fragments never generate CSS. Map props to complete
 class strings. Automatic detection skips `node_modules` and `.gitignore`d paths; register shared or
-monorepo package sources explicitly with `@source "../node_modules/..."` instead of a safelist.
+monorepo package sources explicitly with `@source "../node_modules/..."` (or a `source()` base on the
+import) instead of a safelist. `@source inline()` is a last resort when no static mapping can express
+the utility.
 
 Bad:
 
@@ -86,10 +91,12 @@ const colorVariants = {
 
 ### T3. Prefer components and utilities to `@apply`
 
-`@apply` is a narrow, documented exception for custom CSS or third-party selectors; a reusable UI piece
-is a component or a variant, a new primitive is `@utility`. When the same class list repeats across
-templates, extract the component — a long class list in one named component is not a problem by itself;
-repeating it in six places is.
+`@apply` is a narrow, documented exception for markup outside your control (third-party, CMS,
+rich-text) or custom selectors; ordinary component styling is utility composition. When the same class
+list repeats across templates, extract the component — a long class list in one named component is not
+a problem by itself; repeating it in six places is. Reach for the cheapest step first: utility
+composition → local component → `@theme` token → `@utility` → scoped CSS; never abstract a genuine
+one-off.
 
 Bad:
 
@@ -118,9 +125,12 @@ const button = cva("btn", {
 ```
 
 `cn()` handles conditional composition and Tailwind-aware conflict merging (`tailwind-merge`); it does
-not replace a component API. Expose fixed variants instead of letting callers override internals with a
-`className` prop, and do not assume a merge helper understands every custom scale or arbitrary value.
-If callers need to override many internal classes for a common state, add an explicit variant.
+not replace a component API. A shared design-system component exposes fixed variants and, if needed,
+a deliberate optional `className` escape hatch merged last; a one-off single-use component may accept
+`className` directly. Do not let a `className` prop replace the API, and do not assume a merge helper
+understands every custom scale or arbitrary value; `tailwind-merge` adds bundle weight and is a
+fallback, not the default. If the project already uses `tailwind-variants`, prefer its `tv` recipes,
+slots and compound variants over duplicating class maps.
 
 ### T5. No unknown, conflicting or deprecated classes
 
@@ -194,7 +204,10 @@ Good:
 A component's internal layout should respond to its own width, not the viewport. Use built-in variants for
 states instead of custom CSS or state classes: `hover:`, `focus-visible:`, `disabled:`, `aria-*:`,
 `data-*:`, `group-*:`, `peer-*:`, `odd:`/`even:`. Keep focus visible, pair colour with text or an icon,
-and cover empty, error and long-content states.
+and cover empty, error and long-content states. Space siblings with `gap-*` on the flex/grid parent
+rather than child margins or `space-*` hacks, let the parent own placement, and use `min-h-dvh` rather
+than `100vh` for full-height mobile layouts; prefer capability variants (`pointer-coarse:`,
+`hover:`) over device labels.
 
 Bad:
 
@@ -212,9 +225,11 @@ Good:
 
 ### T10. Let the formatter order classes; keep class count sane
 
-Sort classes with the formatter/prettier plugin; don't hand-sort; declare class helpers (`cn`, `cva`,
-`clsx`) in the settings. A long class list in one well-named component is fine; repeating that list
-across templates or splitting a component into one-prop wrappers is the smell.
+Follow the repo's formatter/prettier plugin order; if none exists, emit canonical order (layout →
+sizing/spacing → typography → color → states) and recommend the plugin; never reorder unrelated class
+lists. Declare class helpers (`cn`, `cva`, `clsx`) in the settings. A long class list in one well-named
+component is fine; repeating that list across templates or splitting a component into one-prop wrappers
+is the smell.
 
 Bad:
 
@@ -227,8 +242,10 @@ Good: one canonical order produced by the formatter, variants extracted via `cva
 ### T11. Use logical and shorthand utilities
 
 `ms-`/`me-`, `ps-`/`pe-`, `start-`/`end-` instead of left/right/top/bottom variants, and shorthand
-utilities (`size-4`, `p-4`) instead of spelling axes out. Logical utilities adapt to writing direction;
-shorthands remove hidden conflicts. Reported by `enforce-logical` and `enforce-shorthand`.
+utilities (`size-4`, `p-4`) instead of spelling axes out. Remove redundant utilities too: `pt-4 pb-4` →
+`py-4`, `flex flex-row` → `flex`, and slash opacity (`bg-blue-500/50`) instead of separate opacity
+classes. Logical utilities adapt to writing direction; shorthands remove hidden conflicts. Reported by
+`enforce-logical` and `enforce-shorthand`.
 
 Bad:
 
@@ -246,7 +263,10 @@ Good:
 
 Import with `@import "tailwindcss"`, define design tokens in `@theme` instead of `tailwind.config.js`
 (keep a JS config only for genuinely dynamic or plugin configuration), and define custom utilities with
-`@utility`, not `@layer utilities`. Let the build integration handle imports and autoprefixing, and never
+`@utility`, not `@layer utilities`. Use `@theme` only for values that should create utilities or
+variants; ordinary CSS custom properties stay in `:root`. In CSS modules or separately processed
+component styles, keep `@reference` when they need the main sheet's theme values, custom utilities,
+variants, `@apply` or `@variant`. Let the build integration handle imports and autoprefixing, and never
 ship the Play CDN in production. Do not disable Preflight reflexively to fix one reset difference —
 override the specific element; disabling it globally is a deliberate compatibility decision.
 
@@ -276,7 +296,8 @@ Good:
 | "The analyzer didn't flag it, so the class works" | The analyzer needs installed Tailwind and its plugin; if it skipped, the result is `attention`, not proof. |
 | "Keep theme values in `tailwind.config.js`" | Theme customization lives in `@theme`; a JS config is only for dynamic or plugin configuration. |
 | "Disable Preflight to stop the reset surprises" | Override the specific element; disabling the base layer is a compatibility decision, not a default. |
-| "A `className` prop is enough customization" | Arbitrary overrides hide the component API and fight merge tools; expose explicit variants. |
+| "A `className` prop is enough customization" | Arbitrary overrides hide the component API and fight merge tools; expose explicit variants for shared components and keep `className` as an optional escape hatch, merged last. |
+| "`space-y-*` is the same as `gap-*`" | `space-*` adds margin tricks and breaks around hidden/wrapped items; put `gap-*` on the flex/grid parent. |
 
 ## Red flags
 
@@ -301,7 +322,8 @@ Run the loop first, then read the diff against the rules it cannot check.
 - [ ] Classes are complete static strings from the theme scale; arbitrary values are justified tokens added to `@theme`.
 - [ ] `@apply` limited to documented exceptions; conditional classes via `cn()`/`cva`; no static inline `style=`.
 - [ ] CSS-first setup is used (`@import "tailwindcss"`, `@theme`, `@utility`, slash opacity, current utility names); Preflight is not disabled without a documented reason.
-- [ ] Components use state variants and container queries; theme tokens drive dark mode; no `!important` utilities; logical and shorthand utilities used; repeated class lists are extracted into components or variants.
+- [ ] Components use state variants and container queries; theme tokens drive dark mode; no `!important` utilities; logical, shorthand and non-redundant utilities used; repeated class lists are extracted into components or variants; parent spacing uses `gap-*`.
+- [ ] If the project has a production build, confirmed generated CSS contains classes from dynamic maps and extra `@source` packages.
 - [ ] Structural findings name the move (extract component/variant, add `@utility`, replace dynamic class map), not just the smell.
 
 ## See also

@@ -54,8 +54,8 @@ incomplete coverage) or `fix` (something new to fix; exit code 1). In review, fi
 **The loop is a filter, not the review.** Mechanical checks cover about half the guidelines: `lint`
 (rules 6, 7, 12, 13, 14, 16, 21, 24), `lint --type-aware` (10, 11, 18, 23, 26), `metrics` (12, 13 as
 ranked hotspots) and `typecheck` (1, 5, 30 — only for the types you wrote). Rules 2, 3, 4, 8, 9, 15,
-17, 19, 20, 22, 25, 27, 28 and 29 have no mechanical check at all. After the loop, always read the
-changed code yourself — the diff or the scope files — against all 30 rules, starting where `FIX` and
+17, 19, 20, 22, 25, 27, 28, 29 and 31 have no mechanical check at all. After the loop, always read the
+changed code yourself — the diff or the scope files — against all 31 rules, starting where `FIX` and
 `HOTSPOTS` point.
 
 If the loop cannot run (no Node, no network for `npx`), say which step was skipped and fall back to
@@ -117,7 +117,10 @@ const price = (p: Plan) => PLAN_PRICE[p];
 
 `as` is a claim, not a conversion. Validate where data enters, then trust the type inside.
 Check the refinements that matter (`id` is a UUID, `end > start`), not only the shape, and derive
-the type from the schema so the two cannot drift.
+the type from the schema so the two cannot drift. Apply the same boundary to environment variables:
+parse `process.env` once at startup into a typed config object and fail fast, rather than reading
+`process.env.X` throughout the code. Strip or reject unknown keys when parsing input objects — never
+write a raw request body or third-party payload to storage as-is.
 
 ```ts
 // Bad
@@ -145,6 +148,10 @@ routes.hom;                                          // error: no such property
 ### 6. Narrow instead of asserting: `unknown` → guard → type
 
 Reach for `as`, `!` or `any` only after that ladder fails, and never to silence a real possibility.
+Put reusable narrowing in a type guard (`x is T`) or assertion function (`asserts x is T`). Do not
+launder casts: `xs.filter(Boolean) as T[]` still lies about what `filter` kept — use a predicate
+(`xs.filter((x): x is T => x !== null)`) or `flatMap`. `as unknown as T` is the same unchecked claim
+twice and is reserved for fixtures or typed adapters.
 
 ```ts
 // Bad
@@ -214,6 +221,10 @@ const counts = new Map<string, number>();
 counts.set(key, (counts.get(key) ?? 0) + 1);
 if (Object.hasOwn(record, key)) {}                   // own properties only
 ```
+
+Use `Record<K, V>` for a closed key set and `Map` for dynamic keys; avoid index signatures on domain
+types. For untrusted keys, never assign `obj[userKey] = ...` without an allow-list — use a `Map` or
+`Object.create(null)` instead.
 
 ### 10. Replace `if`-chains over a union with a total lookup
 
@@ -372,7 +383,8 @@ try { await save(order); } catch (cause) { throw new SaveFailed(order.id, { caus
 `catch` variables are `unknown` under `strict`: narrow with `instanceof` before use, and remember
 that a thrown value need not be an `Error` (`cause` included) — normalize at the boundary
 (`err instanceof Error ? err : new Error(String(err))`). Catch only what you can handle — no bare
-`catch {}`.
+`catch {}`. Give domain error classes a stable literal `name` (and `code` when callers branch); never
+match on message strings. Log with context or rethrow.
 
 ### 17. Return a result union where failure is expected
 
@@ -411,7 +423,8 @@ void save(backgroundId).catch((cause) => logger.error({ cause }, "background sav
 ```
 
 Detached work needs an owner and a way out: pass an `AbortSignal` down, and never use bare `void`
-without a `.catch` — it converts a rejection into silence.
+without a `.catch` — it converts a rejection into silence. Cancellable APIs accept an `AbortSignal`
+and honor it; abort on teardown or timeout.
 
 ### 19. Run independent work in parallel
 
@@ -427,6 +440,10 @@ const [user, org] = await Promise.all([getUser(id), getOrg(id)]);
 const results = await Promise.allSettled(urls.map(fetchPage));
 const pages = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
 ```
+
+Start independent requests early and await late; move `await` into the branch that actually needs the
+value. When work has partial dependencies, chain only the dependent step after its prerequisite instead
+of serializing everything.
 
 ### 20. Dispose with `using` / `await using`
 
@@ -482,7 +499,13 @@ export function getOrderOrThrow(id: OrderId): Order {
 
 `const` type parameters keep the literal and tuple inference an annotation would widen. A type
 parameter must relate two types; if it appears once, drop it. And `const` is inference control, not
-immutability — it does not freeze anything.
+immutability — it does not freeze anything. Prefer built-in utility types (`Partial`, `Pick`, `Omit`,
+`Record`, `ReturnType`, `Awaited`) to hand-rolled equivalents, and derive types from one source of
+truth. Constrain each type parameter only as narrowly as the body needs; name one `T` and several
+descriptively (`TKey`, `TValue`). Use `NoInfer<T>` when an argument would otherwise widen inference,
+and keep type-level code (mapped, conditional, `infer`, recursive types) simple, named and bounded — it
+must earn its complexity. Test non-trivial generic types with `expectTypeOf` in `*.test-d.ts` and run
+`vitest --typecheck`; assert rejected usage with `// @ts-expect-error -- reason`.
 
 ```ts
 // Bad
@@ -560,10 +583,15 @@ interface UserDirectory { find(id: UserId): Promise<User | undefined> }
 class PostgresUsers implements UserDirectory {}
 ```
 
+Name booleans as predicates (`isX`, `hasX`, `canX`, `shouldX`), treat acronyms as words (`HttpClient`,
+`userId`), and use `#private` when privacy is real.
+
 ### 28. Comment what the type cannot say
 
 Restating the signature is noise; the reason and the trap are the value. Prefer
-`@ts-expect-error` with a reason over `@ts-ignore`, and never suppress with `any`.
+`@ts-expect-error` with a reason over `@ts-ignore`, and never suppress with `any`. Document exported
+APIs with the intent, edge cases and failure modes the types cannot state; give every `@deprecated` its
+replacement; no JSDoc type tags in `.ts` files.
 
 ```ts
 // Bad
@@ -607,7 +635,27 @@ under `nodenext`; a file that mixes `require` and `import` fails later still.
 ```
 
 Keep one module format per package, import the emitted specifier, and let `module: nodenext` check
-it.
+it. Export functions and consts, not `export let`.
+
+### 31. Take an options object past two parameters or for boolean flags
+
+Positional booleans at call sites are unreadable and easy to flip; wide positional APIs are hard to
+extend. Use a named options object once a function takes more than two parameters or any boolean flag.
+
+Bad:
+
+```ts
+fetchUser(id, true, false, 3000);
+```
+
+Good:
+
+```ts
+fetchUser(id, { includeInactive: true, retries: 0, timeoutMs: 3000 });
+```
+
+Export the options type when callers construct it, and require mandatory inputs as fields rather than
+making every option optional.
 
 ## Project baseline
 
@@ -626,13 +674,19 @@ it.
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
     "module": "nodenext",
-    "isolatedModules": true
+    "isolatedModules": true,
+    "moduleDetection": "force"
   }
 }
 ```
 
 `erasableSyntaxOnly` bans `enum`, value namespaces and parameter properties — drop it if the repo
-still uses them, and prefer rule 2's `as const` form.
+still uses them, and prefer rule 2's `as const` form. Avoid `baseUrl`: Node ignores `paths`; use
+`package.json#imports` (`#/*`) for aliases. Keep `skipLibCheck: true` in apps. Pin one exact TypeScript
+version per repository and make `tsc --noEmit` (or `tsc -b`) a blocking CI step — bundlers and
+`node file.ts` do not type-check. For published packages, enable `isolatedDeclarations`, ship `.d.ts`
+plus `declarationMap` behind a types-first `exports` map, and validate declarations with `attw` or
+`tsd`.
 
 ## Common rationalizations
 
@@ -644,10 +698,14 @@ still uses them, and prefer rule 2's `as const` form.
 | "I'll remove the old path after the migration" | Dead code confuses readers and agents; delete it now or keep one explicit shim with a removal condition. |
 | "The branch chain is unavoidable" | Long `if`/`switch` chains over one union usually mean a missing lookup or an implicit type boundary. |
 | "The types are the documentation" | Types state shape, not intent; name the domain concept and comment only what the type cannot say. |
+| "A boolean flag is easier than an options object" | Positional booleans flip silently and block extension; an options object names each choice. |
+| "I'll type the env var where I use it" | Validate `process.env` once at startup into a typed config so missing/invalid values fail fast. |
 
 ## Red flags
 
-- `any`, `as`, non-null `!` or a new `@ts-expect-error` without a guard or comment.
+- `any`, `as`, `as unknown as T`, non-null `!` or a new `@ts-expect-error` without a guard or comment.
+- Scattered `process.env.X` reads; raw request/third-party payloads written without stripping unknown keys.
+- Positional boolean flags or four-plus positional parameters at a call site.
 - Branch chains testing the same union/flag shape without a lookup or exhaustive `switch`.
 - An `async` wrapper that only returns a promise; `await` in a loop over independent work.
 - Swallowed `catch` blocks, thrown non-`Error` values, or lost `cause`.
@@ -660,10 +718,10 @@ still uses them, and prefer rule 2's `as const` form.
 Run the loop first, then read the diff — the loop cannot see most of these.
 
 - [ ] Ran `npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts` for the change scope; every `FIX` item is resolved or justified, and `EXISTING` is mentioned only in touched code.
-- [ ] Checked all 30 rules, including the 14 with no mechanical check (2, 3, 4, 8, 9, 15, 17, 19, 20, 22, 25, 27, 28, 29).
-- [ ] No widened types (`any`, `as`, `!`, unchecked `unknown`, string where a union exists); illegal states are not representable.
-- [ ] Promises are awaited or accounted for, errors are preserved with `cause`, and independent work runs in parallel.
-- [ ] A standard-library call or one generic function replaced avoidable hand-rolled code; no forward-only wrapper or dead export was added.
+- [ ] Checked all 31 rules, including the 15 with no mechanical check (2, 3, 4, 8, 9, 15, 17, 19, 20, 22, 25, 27, 28, 29, 31).
+- [ ] No widened types (`any`, `as`, `as unknown as T`, `!`, unchecked `unknown`, string where a union exists); illegal states are not representable; env and input objects are parsed once at startup/edges.
+- [ ] Promises are awaited or accounted for, errors are preserved with `cause` and a stable `name`/`code`, and independent work starts early and runs in parallel.
+- [ ] A standard-library call, built-in utility type or one constrained generic replaced avoidable hand-rolled code; no forward-only wrapper, `export let` or dead export was added; complex generics have type tests.
 - [ ] Structural findings name the move (extract helper, make the type boundary explicit, collapse duplicate branches), not just the smell.
 - [ ] If the loop could not run, said which checks were skipped and why; no check was reported as passing without running.
 

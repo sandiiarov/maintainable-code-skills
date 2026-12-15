@@ -1,6 +1,6 @@
 ---
 name: react-maintainable-code
-description: "Write and review maintainable React (19+) code: 13 focused rules on state, effects, hooks, component APIs, keys, refs and server/client boundaries, plus a zero-install quality loop that reports what a change introduced. Use when writing, editing, or reviewing .tsx/.jsx components, hooks, context, or React state — including React Compiler-era memoisation questions. Not for React Native or performance-only tuning."
+description: "Write and review maintainable React (19+) code: 14 focused rules on state, effects, hooks, component APIs, keys, refs, forms and actions, accessibility and server/client boundaries, plus a zero-install quality loop that reports what a change introduced. Use when writing, editing, or reviewing .tsx/.jsx components, hooks, context, forms, or React state — including React Compiler-era memoisation questions. Not for React Native or performance-only tuning."
 ---
 
 # React that stays maintainable
@@ -36,18 +36,20 @@ It uses its own `references/lint.json` and `references/metrics.json`, never the 
 nothing to the repo, and needs no `node_modules` for the default checks. The report prints `FIX` (new
 in the change), `EXISTING` (already there), `HOTSPOTS`, `CHECKS`, and `RESULT`: `clean`,
 `attention` (only existing findings or incomplete coverage) or `fix` (exit 1). Codes are this skill's
-rule tags: `r1`..`r13`.
+rule tags: `r1`..`r14`.
 
 **The loop is a filter, not the review.** `lint` covers r1, r5, r6, r8, r9, r10, r11 (and r12 with the
 jsx-a11y subset); `metrics`/`audit` cover r13 and prop-flow via the React/Next plugin; `typecheck`
-covers prop types. r2 (effect hygiene), r3 (state shape), r4 (variant APIs), r7 (component boundaries)
-and the rest of r12 are judgement — after the loop, read the changed code yourself against all 13 rules.
+covers prop types. r2 (effect hygiene), r3 (state shape), r4 (variant APIs), r7 (component boundaries),
+the rest of r12, and r14 (forms and actions) are judgement — after the loop, read the changed code
+yourself against all 14 rules.
 
 ## Guidelines
 
 ### R1. Derive state during render; never sync it in an effect
 
 If a value comes from props or other state, compute it. Storing it duplicates truth and drifts.
+Reset a child's state by changing its `key`, not with an effect that calls setters.
 
 Bad:
 
@@ -95,6 +97,11 @@ useEffect(() => {
 }, []);
 ```
 
+Subscribe to external stores and browser values with `useSyncExternalStore`, declaring `subscribe` outside
+the component. Use `useEffectEvent` for non-reactive logic read inside an effect, never to silence
+`exhaustive-deps`. Fetch through the framework, a loader or a query library; if you must fetch in an
+effect, ignore stale responses in the cleanup.
+
 ### R3. State is one discriminated union, not boolean flags
 
 Flags permit impossible combinations; a union makes the possible modes enumerable.
@@ -120,7 +127,10 @@ type State =
 Place state in the smallest home that works: local `useState` → lifted to the closest common parent
 (2–3 siblings) → URL search params for filters/pagination/shareable views → context for read-heavy,
 write-rare values (theme, auth, locale) → server cache for remote data → global store only for
-client state shared app-wide. Don't drill props through more than three levels.
+client state shared app-wide. Don't drill props through more than three levels. Store IDs or primitives
+rather than copies of objects held elsewhere, and prefer flat state. Move transitions spread across many
+handlers into a reducer, and add context when deep children dispatch actions. Use built-in state and
+context first; server data belongs in a server cache, not a client store.
 
 ### R4. Props are a union of variants, not a pile of optional flags
 
@@ -141,7 +151,9 @@ type ButtonProps =
 ```
 
 For layout or body variations prefer composition (`children`, slots, compound subcomponents) over
-adding configuration props; keep unions for closed behavioural variants.
+adding configuration props; keep unions for closed behavioural variants. For multi-part components,
+prefer compound components sharing context over `renderX` props or boolean modes; let the provider own
+the state implementation and expose a small `state` / `actions` / `meta` contract to children.
 
 ### R5. Keys come from identity, never the array index
 
@@ -162,7 +174,9 @@ Good:
 ### R6. Hooks: top level only, shared logic in a custom hook
 
 No conditionals, loops, nested functions, try/catch. Dependencies are derived from the code, not chosen
-— refactor until `exhaustive-deps` is satisfied. React 19's `use()` is the one conditional exception.
+— refactor until `exhaustive-deps` is satisfied. React 19's `use()` is the one conditional exception;
+pass it a promise created outside render (loader, parent, server, cache) and handle rejection with an
+error boundary.
 
 Bad:
 
@@ -188,7 +202,8 @@ function Card({ show }: { show: boolean }) {
 ### R7. One responsibility per component; split at named boundaries
 
 No line-count rule — decompose when a component owns two concerns (data fetching + presentation,
-layout + domain logic). The first extracted piece should have a name.
+layout + domain logic). The first extracted piece should have a name. Declare components at module top
+level; a component defined inside another component gets a new identity every render and loses state.
 
 Bad:
 
@@ -236,15 +251,17 @@ when the provider value changes.
 Bad:
 
 ```tsx
-<ThemeContext.Provider value={{ theme, user, setTheme }}>{children}</ThemeContext.Provider>
+<ThemeContext value={{ theme, user, setTheme }}>{children}</ThemeContext>
 ```
 
 Good:
 
 ```tsx
-<ThemeContext.Provider value={theme}>{children}</ThemeContext.Provider>
-<UserContext.Provider value={user}>{children}</UserContext.Provider>
+<ThemeContext value={theme}>{children}</ThemeContext>
+<UserContext value={user}>{children}</UserContext>
 ```
+
+In React 19 render the context itself as the provider (`<Context value>`), not `<Context.Provider>`.
 
 ### R10. Error, loading and empty states are explicit at feature boundaries
 
@@ -276,7 +293,9 @@ function Page() {
 ```
 
 Use skeletons (not spinners) for content regions with `aria-busy`/`role="status"`; optimistic updates
-must restore the previous state on error.
+must restore the previous state on error. Give each independently loading section its own Suspense and
+error boundary, and start independent requests in parallel. Never render a bare number by accident:
+`{count && <Badge />}` renders `0`; use a ternary or explicit boolean.
 
 ### R11. Refs are imperative escape hatches, not state
 
@@ -322,7 +341,10 @@ Good:
 ```
 
 Follow the WAI-ARIA APG pattern for menus, dialogs, tabs, listboxes and comboboxes; move focus when
-content changes and never rely on colour alone to convey state.
+content changes and never rely on colour alone to convey state. Give form inputs visible labels, tie
+errors with `aria-describedby`, and announce validation with `role="alert"`/`aria-live`. Keep touch
+targets at least 24×24px (44×44px comfortable) and give icon-only controls an `sr-only` or `aria-label`
+name.
 
 ### R13. Respect the server/client boundary
 
@@ -348,11 +370,53 @@ export default function Orders({ rows }: { rows: Order[] }) {
 }
 ```
 
+`"use server"` marks a Server Function/mutation — not a read and not a Server Component. Every Server
+Function is a public endpoint: validate its arguments and check authorization inside it. Pass Server
+Functions to `<form action>` for progressive enhancement, or call them in a Transition outside forms.
+Read secrets from runtime config, never hardcode them.
+
+### R14. Use React 19 Actions for forms and optimistic UI
+
+Let the platform own submission, pending and error state instead of hand-rolling booleans.
+
+Bad:
+
+```tsx
+function Checkout() {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setPending(true);
+    try { await checkout(); } catch (cause) { setError(String(cause)); }
+    setPending(false);
+  }
+  return <form onSubmit={onSubmit}>...</form>;
+}
+```
+
+Good:
+
+```tsx
+const [state, formAction, pending] = useActionState(checkout, initialCheckoutState);
+const [optimistic, addOptimistic] = useOptimistic(items);
+<form action={formAction}>
+  <label htmlFor="note">Note</label>
+  <input id="note" name="note" aria-describedby="note-error" />
+  {state.error ? <p id="note-error" role="alert">{state.error}</p> : null}
+  <button type="submit" disabled={pending}>Pay</button>
+</form>;
+```
+
+Use `useOptimistic` for immediate feedback and restore or reconcile on failure; the action result owns the
+final state. Cover submit, pending, validation, failure and success states.
+
 ## Project baseline
 
-React 19 + TypeScript strict; run the compiler over new components where available and keep
-`"use client"` at the smallest interactive leaf. Don't rely on `forwardRef` for new components (ref is a
-prop now) unless the library must support older React.
+React 19 + TypeScript strict; enable React Compiler in new projects and use the latest hooks lint rules
+without disabling them. Run the compiler over new components where available and keep `"use client"` at
+the smallest interactive leaf. Prefer `<Context value>` and a `ref` prop; don't rely on `forwardRef` or
+`defaultProps` for new components unless the library must support older React.
 
 ## Common rationalizations
 
@@ -364,6 +428,10 @@ prop now) unless the library must support older React.
 | "Index keys are fine, the list is static" | "Static" lists get sorted or filtered; keys from identity prevent state hopping. |
 | "As long as it renders, a clickable div is fine" | Keyboard and screen-reader users get no control; use `<button>` and labels. |
 | "I'll put 'use client' at the page level" | That drags the tree into the client bundle; put it at the smallest interactive leaf. |
+| "Server Functions are internal so input checks are optional" | Every Server Function is a public endpoint; validate arguments and authorize inside it. |
+| "An effect is fine for resetting child state" | Use a `key` change; an effect reset renders stale state first and runs an extra pass. |
+| "`{count && <Badge />}` is fine" | When `count` is `0`, React renders the text `0`; use a ternary or Boolean. |
+| "A compound widget needs render props or boolean modes" | Shared context plus children composes without flags; the provider owns state. |
 
 ## Red flags
 
@@ -372,7 +440,10 @@ prop now) unless the library must support older React.
 - `key={index}` or a list without keys; props mutated during render.
 - `memo`/`useMemo`/`useCallback` sprinkled without a measurement; manual memoisation broken by unstable deps.
 - A component that fetches, transforms and renders several concerns with no named extracted piece.
-- Clickable `<div>`/`<span>`, unlabelled icons or inputs, missing `alt`, no focus path.
+- Clickable `<div>`/`<span>`, unlabelled icons or inputs, missing `alt`, no focus path; tiny touch targets; errors not connected with `aria-describedby`/`role="alert"`.
+- Components declared inside another component; `renderX` props or boolean modes on multi-part widgets; server data in a client store.
+- `{value && <Node />}` rendering a stray `0`; form submissions with hand-rolled pending/error booleans.
+- `"use server"` on reads or unvalidated/unauthenticated Server Function arguments; hardcoded secrets.
 - `"use client"` at a route/page root, server-only exports in a client file, or a whole dataset passed to a client leaf.
 
 ## Verification
@@ -380,11 +451,11 @@ prop now) unless the library must support older React.
 Run the loop first, then read the diff against rules the loop cannot check.
 
 - [ ] Ran the scope loop (`npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts`); every `FIX` item is resolved or justified, and `EXISTING` is mentioned only in touched code.
-- [ ] Checked all 13 rules, including the judgement items with no mechanical check (r2, r3, r4, r7, r12).
+- [ ] Checked all 14 rules, including the judgement items with no mechanical check (r2, r3, r4, r7, r12, r14).
 - [ ] State is derived during render or lives in the smallest suitable home; props and state are valid variants; keys come from identity.
 - [ ] Effects only synchronise with an external system and clean up; refs are not read/written during render.
-- [ ] Loading, empty, error and success states are explicit; keyboard, focus, labels and alt text are present (WAI-ARIA APG for composite widgets).
-- [ ] Client boundaries sit at the smallest interactive leaf; only minimal serialisable props cross them.
+- [ ] Loading, empty, error and success states are explicit; forms use Actions/optimistic state with labels, `aria-describedby` errors and `role="alert"`; keyboard, focus, labels, alt text, touch targets and screen-reader names are present (WAI-ARIA APG for composite widgets).
+- [ ] Client boundaries sit at the smallest interactive leaf; only minimal serialisable props cross them; Server Functions are mutations, validate/authorize their arguments and never contain hardcoded secrets.
 - [ ] Structural findings name the move (split component, extract hook, replace flags with a union, move boundary), not just the smell.
 
 ## See also

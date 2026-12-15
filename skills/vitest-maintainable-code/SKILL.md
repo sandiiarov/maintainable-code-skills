@@ -1,6 +1,6 @@
 ---
 name: vitest-maintainable-code
-description: "Write and review maintainable Vitest tests: 10 rules on behaviour over internals, edge cases, naming, conditionals, focused/disabled tests, mocking at seams, snapshots and fixtures, plus a zero-install test-file loop (vitest rules via a pinned lint config and typecheck). Use when writing, editing, or reviewing *.test.* / *.spec.* files, mocks, fixtures or snapshots."
+description: "Write and review maintainable Vitest tests: 11 rules on behaviour over internals, edge cases, naming, conditionals, focused/disabled tests, mocking at seams, snapshots, fixtures and repository test contracts, plus a zero-install test-file loop (vitest rules via a pinned lint config and typecheck). Use when writing, editing, or reviewing *.test.* / *.spec.* files, mocks, fixtures or snapshots."
 ---
 
 # Vitest tests that stay maintainable
@@ -31,19 +31,21 @@ degrades to `partial` without them). Scopes are filtered to test files (`*.test.
 
 The report prints `FIX` (new in the change), `EXISTING` (already there), `CHECKS` and `RESULT`:
 `clean`, `attention` (only existing findings or incomplete coverage) or `fix` (exit 1). Codes are this
-skill's rule tags: `v1`..`v10`.
+skill's rule tags: `v1`..`v11`.
 
 **The loop is a filter, not the review.** `lint` covers v4, v5, v6, v8, v9, v10; `typecheck` catches
-typed mocks. v1 (behaviour vs internals), v2 (edge cases), v3 (names), v7 (mock boundaries) are
-judgement — read the changed tests yourself against all 10 rules. Always run `vitest run` (never watch
-mode) to confirm the suite actually executes.
+typed mocks. v1 (behaviour vs internals), v2 (edge cases), v3 (names), v7 (mock boundaries) and v11
+(repository test contract) are judgement — read the changed tests yourself against all 11 rules. Confirm
+the suite runs with the repository's established test command: narrowest test first, broaden when shared
+setup changes, and fall back to `vitest run` (never watch mode).
 
 ## Guidelines
 
 ### V1. Test behaviour, not internals
 
 If the internals changed but behaviour stayed correct, the test should still pass. Mock at the seam, not
-the unit you are testing.
+the unit you are testing. In component tests, query by role or label first, visible text next, test ID
+last; use `userEvent.setup()` over `fireEvent`, await `findBy`, and use `queryBy` only to assert absence.
 
 Bad:
 
@@ -167,9 +169,12 @@ Good: remove `.only` and fix or delete the dead test.
 ### V7. Mock at the seam, not everything
 
 Mocks are for slow or non-deterministic dependencies. Prefer `vi.mock(import('./dep.js'))` for typed
-mocks; `restoreMocks: true` (clearMocks only clears calls — mockReset resets implementations);
-`vi.mock` is hoisted, use `vi.doMock` + dynamic import for late binding; a same-file internal call
-cannot be mocked externally — inject it.
+mocks; in Vitest 5 `vi.mock` is hoisted and must be file-scoped (nested calls throw), the specifier must
+match the production import, and handles used by its factory belong in `vi.hoisted`. `clearMocks`
+defaults to `true` in Vitest 5; `restoreMocks: true` also restores spies, while `vi.restoreAllMocks()`
+restores `vi.spyOn` implementations but neither clears history nor restores automocks — reset or
+reconfigure those explicitly. Use `vi.doMock` + dynamic import for late binding; a same-file internal
+call cannot be mocked externally — inject it.
 
 Bad:
 
@@ -190,6 +195,9 @@ it("emails the invoice", async () => {
 
 Preference order: real implementation → fake (in-memory) → stub (canned data) → mock (interaction).
 Reserve mocks for dependencies that are slow, non-deterministic or have side effects you can't control.
+If a test needs three or more mocks or complex framework mocking, move up to an integration or browser
+test; never mock React, a router or third-party UI internals — mock the network boundary or inject the
+dependency.
 
 ### V8. Snapshots small and intentional
 
@@ -209,8 +217,10 @@ expect(screen.getByRole("heading")).toHaveTextContent("Orders");
 
 ### V9. No shared mutable fixtures; factories and paired teardown
 
-Build data per test, use `test.extend` or paired hooks; restore global state and fake timers; keep
-`describe` nesting shallow.
+Build data per test, use `test.extend` or paired hooks; restore global state, env stubs and fake timers;
+keep `describe` nesting shallow. Install fake timers before code schedules work, advance them
+asynchronously for promise callbacks, always restore real timers, and never mix them with uncontrolled
+real waits.
 
 Bad:
 
@@ -231,8 +241,12 @@ Each test must pass alone and in any order; restore globals and timers in paired
 
 ### V10. `vi`, not `jest`; await async assertions; run without watch
 
-Use the Vitest API, hoist `vi.mock` to the top, `await` every `.resolves`/`.rejects`, and always run
-`vitest run` (or `--no-watch`) from agents — watch mode hangs the loop.
+Use the Vitest API, hoist `vi.mock` to the top, `await` every `.resolves`/`.rejects` (Vitest 5 fails
+unawaited assertions), and always run `vitest run` (or `--no-watch`) from agents — watch mode hangs the
+loop. `toThrow("")` matches any error message; use `/^$/` for an empty message. For exported generic or
+library types, add `expectTypeOf` tests in `*.test-d.ts` and run `vitest --typecheck`; assert rejected
+usage with `// @ts-expect-error -- reason`. On reruns use `--last-failed`; agents prefer the `minimal` or
+`agent` reporter where available.
 
 Bad:
 
@@ -248,6 +262,34 @@ await expect(load(id)).resolves.toEqual(user);
 vi.spyOn(repo, "get");
 ```
 
+### V11. Respect the repository's test contract
+
+Use the commands, scripts, globals, environment, setup files and aliases the repository already owns.
+Do not add globals, a DOM environment, coverage, browser mode, new setup files or a suite-wide
+environment change just to make one test pass; coverage stays opt-in. Run the narrowest established
+command for the changed behavior first, broaden to the affected package suite only when shared setup or
+contracts change, and reuse a passing result until new edits raise a new concern.
+
+Bad:
+
+```ts
+// one DOM test switches the whole suite to jsdom, globals and setup files
+export default defineConfig({ test: { environment: "jsdom", globals: true, setupFiles: "./setup.ts" } });
+```
+
+Good:
+
+```ts
+export default defineConfig({
+  test: {
+    projects: [
+      { name: "unit", environment: "node" },
+      { name: "dom", environment: "jsdom", include: ["**/*.dom.test.ts"] },
+    ],
+  },
+});
+```
+
 ## Common rationalizations
 
 | Rationalization | Reality |
@@ -258,15 +300,21 @@ vi.spyOn(repo, "get");
 | "The snapshot is quick" | Large snapshots are unreviewed and break on every markup tweak; assert the fields that matter. |
 | "A shared fixture saves setup" | Shared mutable state makes tests order-dependent; build per test with factories. |
 | "Conditional expects handle branches" | A branch inside a test doubles paths; use `test.each` or separate tests. |
+| "I need three mocks to test this page" | Complex mocking tests the mocks; move up to an integration/browser test or inject a seam. |
+| "One test needs jsdom, so switch the suite" | Keep the repository test contract; use an existing DOM project or per-file environment. |
+| "`toThrow(\"\")` checks for an empty message" | It matches any error message; use `/^$/`. |
 
 ## Red flags
 
 - `.only`, `.skip`, `test.todo` or commented-out tests committed.
 - Tests with no expectations, or `expect` inside conditionals or loops.
-- Mocks of the unit under test or its internal calls; everything mocked "for speed".
+- Mocks of the unit under test, React/router/third-party UI internals, or three-plus mocks needed to make one test pass.
+- Nested `vi.mock`/`vi.hoisted`, mock specifiers that differ from the production import, or unrestored automocks.
 - Large or inline snapshots; assertions on private fields or method-call sequences.
 - Shared module-level mutable data, unrestored fake timers or globals.
-- Un-awaited `.resolves`/`.rejects`, `jest.*` calls, watch-mode commands.
+- Un-awaited `.resolves`/`.rejects`, `jest.*` calls, `toThrow("")`, watch-mode commands.
+- Component tests querying CSS classes/test IDs first or using `fireEvent` instead of `userEvent`.
+- Adding globals, jsdom, coverage, browser mode or suite-wide setup to fix one test.
 - Vague names ("works", "handles errors") or duplicate titles.
 
 ## Verification
@@ -274,12 +322,13 @@ vi.spyOn(repo, "get");
 Run the loop first, then read the changed tests.
 
 - [ ] Ran `npx -y @oxc-node/cli@1.0.4 <this-skill>/scripts/maintain.ts` for the change scope; every `FIX` item is resolved or justified.
-- [ ] Checked all 10 rules, including judgement items v1 (behaviour vs internals), v2 (edge cases), v3 (names), v7 (mock boundaries).
+- [ ] Checked all 11 rules, including judgement items v1 (behaviour vs internals), v2 (edge cases), v3 (names), v7 (mock boundaries), v11 (repository test contract).
 - [ ] Each test is Arrange–Act–Assert, names one behaviour, and has one assertion concept; duplication that keeps tests readable is kept.
 - [ ] Edge cases (empty/null/undefined/failure) are explicit; conditionals use `test.each` or separate tests.
-- [ ] Mocks sit at seams with real > fake > stub > mock preference; restore/clear/reset semantics are correct; fixtures are isolated and pass alone and in any order.
+- [ ] Mocks sit at seams with real > fake > stub > mock preference; Vitest 5 hoisting/file-scope/clearMocks/restore semantics are correct; fake timers and env stubs are restored; fixtures pass alone and in any order.
 - [ ] Async assertions are awaited; snapshots are small; tests fail on a real regression (mutate one condition to confirm).
-- [ ] Ran `vitest run` (never watch mode) for the suite; if the loop or runner could not run, said which checks were skipped.
+- [ ] Ran the repository's established test command (narrowest first, broaden only when shared setup changes; never watch mode); if the loop or runner could not run, said which checks were skipped.
+- [ ] Repository test contract preserved: no new globals/DOM environment/coverage/browser mode/setup files added for one test; type-level tests added for exported generics.
 - [ ] Structural findings name the move (extract factory, replace shared state, collapse conditional test), not just the smell.
 
 ## See also
