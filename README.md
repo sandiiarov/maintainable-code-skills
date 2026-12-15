@@ -78,6 +78,18 @@ Findings carry the guideline numbers from `SKILL.md` (for example `r1`, `c5`, `v
 
 **The loop is a filter, not the review.** Mechanical checks cover roughly half the rules; after the loop, read the changed code against the full guideline list in `SKILL.md`.
 
+## Development
+
+Contributor checks cover all five runners:
+
+```bash
+npm ci
+npm run typecheck   # strict tsc over skills/*/scripts/maintain.ts and tests
+npm test            # node:test suite for parsers, scope and diff helpers
+```
+
+GitHub Actions runs the same checks on push and pull requests.
+
 ## Rules only, no vendor lock-in
 
 The guideline documents and reports stay tool-agnostic: they speak of `lint`, `metrics`, `audit`, `styles`, `typecheck` and `deep`. Pinned runner and analyzer versions and configs live in `scripts/maintain.ts` and `references/`; update or replace them without touching the rules.
@@ -106,4 +118,6 @@ skills/
     SKILL.md
     references/lint.json
     scripts/maintain.ts
+tests/
+  maintain.test.ts
 ```

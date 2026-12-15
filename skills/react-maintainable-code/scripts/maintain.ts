@@ -15,8 +15,9 @@
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { tmpdir } from "node:os";
-import { existsSync, readFileSync, readdirSync, rmSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, mkdtempSync, writeFileSync, realpathSync } from "node:fs";
 import { join, resolve, isAbsolute } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const OXLINT = "oxlint@1.98.0";
 const RULE_TO_GUIDELINE: Record<string, string> = {
@@ -63,35 +64,61 @@ const RULE_TO_GUIDELINE: Record<string, string> = {
   "click-events-have-key-events": "r12",
   "no-aria-hidden-on-focusable": "r12",
 };
-const guidelineFor = (rule: string): string | undefined =>
-  RULE_TO_GUIDELINE[rule] ?? RULE_TO_GUIDELINE[Object.keys(RULE_TO_GUIDELINE).find((k) => k.endsWith("/" + rule))!];
+export const guidelineFor = (rule: string): string | undefined => {
+  const direct = RULE_TO_GUIDELINE[rule];
+  if (direct !== undefined) return direct;
+  const key = Object.keys(RULE_TO_GUIDELINE).find((k) => k.endsWith("/" + rule));
+  if (key !== undefined) return RULE_TO_GUIDELINE[key];
+  const bare = rule.includes("/") ? rule.slice(rule.lastIndexOf("/") + 1) : rule;
+  return RULE_TO_GUIDELINE[bare];
+};
 const FALLOW = "fallow@3.58.0";
 const TSC = "typescript@7.0.2";
 
-function parseArgs(argv: string[]): Args {
-  const out: Args = { base: null, json: false, root: process.cwd(), skipTsc: false, maxCognitive: 8, maxCyclomatic: 8, changed: false, staged: false, commit: null, pr: null, files: null, effectRules: false, reactDoctor: false };
+const defaultArgs = (): Args => ({ base: null, json: false, root: process.cwd(), skipTsc: false, maxCognitive: 8, maxCyclomatic: 8, changed: false, staged: false, commit: null, pr: null, files: null, effectRules: false, reactDoctor: false });
+
+function parseValueFlag(out: Args, argv: string[], i: number): number | null {
+  const flag = argv[i];
+  const next = argv[i + 1];
+  if (flag === "--base") { out.base = next ?? null; return i + 1; }
+  if (flag === "--commit") {
+    if (next && !next.startsWith("-")) { out.commit = next; return i + 1; }
+    out.commit = "HEAD";
+    return i;
+  }
+  if (flag === "--pr") { out.pr = next ?? null; return i + 1; }
+  if (flag === "--root") { out.root = next ?? out.root; return i + 1; }
+  if (flag === "--files") {
+    out.files = [];
+    let j = i;
+    while (argv[j + 1] && !argv[j + 1].startsWith("-")) out.files.push(argv[++j]);
+    return j;
+  }
+  if (flag === "--max-cognitive") { out.maxCognitive = Number(next); return i + 1; }
+  if (flag === "--max-cyclomatic") { out.maxCyclomatic = Number(next); return i + 1; }
+  return null;
+}
+
+function applyFlag(out: Args, flag: string): boolean {
+  if (flag === "--changed") { out.changed = true; return true; }
+  if (flag === "--staged") { out.staged = true; return true; }
+  if (flag === "--json") { out.json = true; return true; }
+  if (flag === "--skip-tsc") { out.skipTsc = true; return true; }
+  if (flag === "--gate-tsc") { out.gateTsc = true; return true; }
+  if (flag === "--type-aware") { out.typeAware = true; return true; }
+  if (flag === "--effect-rules") { out.effectRules = true; return true; }
+  if (flag === "--react-doctor") { out.reactDoctor = true; return true; }  return false;
+}
+
+export function parseArgs(argv: string[]): Args {
+  const out = defaultArgs();
   for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === "--base") out.base = argv[++i];
-    else if (a === "--changed") out.changed = true;
-    else if (a === "--staged") out.staged = true;
-    else if (a === "--commit") out.commit = argv[i + 1] && !argv[i + 1].startsWith("-") ? argv[++i] : "HEAD";
-    else if (a === "--pr") out.pr = argv[++i];
-    else if (a === "--files") {
-      out.files = [];
-      while (argv[i + 1] && !argv[i + 1].startsWith("-")) out.files.push(argv[++i]);
-    }
-    else if (a === "--json") out.json = true;
-    else if (a === "--root") out.root = argv[++i];
-    else if (a === "--skip-tsc") out.skipTsc = true;
-    else if (a === "--gate-tsc") out.gateTsc = true;
-    else if (a === "--type-aware") out.typeAware = true;
-    else if (a === "--effect-rules") out.effectRules = true;
-    else if (a === "--react-doctor") out.reactDoctor = true;
-    else if (a === "--max-cognitive") out.maxCognitive = Number(argv[++i]);
-    else if (a === "--max-cyclomatic") out.maxCyclomatic = Number(argv[++i]);
-    else if (a === "--help" || a === "-h") { console.log(readFileSync(new URL(import.meta.url), "utf8").split("import ")[0].replace(/^#!/, "")); process.exit(0); }
-    else if (!a.startsWith("-")) out.root = a;
+    const flag = argv[i] ?? "";
+    const advanced = parseValueFlag(out, argv, i);
+    if (advanced !== null) { i = advanced; continue; }
+    if (flag === "--help" || flag === "-h") { console.log(readFileSync(new URL(import.meta.url), "utf8").split("import ")[0].replace(/^#!/, "")); process.exit(0); }
+    if (applyFlag(out, flag)) continue;
+    if (flag && !flag.startsWith("-")) out.root = flag;
   }
   out.root = resolve(out.root);
   return out;
@@ -115,8 +142,17 @@ type Args = {
   effectRules: boolean;
   reactDoctor: boolean;
 };
-type ScopeKind = "files" | "changed" | "staged" | "commit" | "pr" | "base" | "none" | "error" | "repo";
-type Scope = { kind: ScopeKind; label: string; files: string[]; patch?: string; untracked?: string[]; note?: string | null; error?: boolean; base?: string | null };
+type Scope =
+  | { kind: "files"; label: string; files: string[]; note: string | null }
+  | { kind: "changed"; label: string; files: string[]; patch: string; untracked: string[]; note: string | null }
+  | { kind: "staged"; label: string; files: string[]; patch: string }
+  | { kind: "commit"; label: string; files: string[]; patch: string; base: string | null }
+  | { kind: "pr"; label: string; files: string[]; patch: string }
+  | { kind: "base"; label: string; files: string[]; patch: string; base: string }
+  | { kind: "none"; label: string; files: [] }
+  | { kind: "error"; label: string; files: []; error: true };
+type Outcome = "ok" | "partial" | "skipped" | "failed" | "issues";
+type Status = "clean" | "attention" | "fix";
 type DiffData = { added: Map<string, Set<number>>; newFiles: Set<string> };
 type Info = { root: string; hasPackageJson: boolean; hasNodeModules: boolean; isGit: boolean; base: BaseInfo | null };
 type RunResult = { ok: boolean; status: number | null; stdout: string; stderr: string; error: Error | undefined; ms: number };
@@ -138,10 +174,10 @@ type DeepResult = Step & { items?: DeepItem[]; introduced?: number; preExisting?
 type PubFinding = { origin: string; guideline?: string; rule?: string; kind?: string; name?: string; file: string; line?: number | null; message?: string | null; help?: string | null; cognitive?: number; cyclomatic?: number };
 type Hotspot = { function: string | undefined; file: string; line: number | undefined; cognitive: number | undefined; cyclomatic: number | undefined; lines: number | undefined };
 type LintConfig = { jsPlugins?: string[]; rules?: Record<string, string>; [key: string]: unknown };
-type Check = { name: string; outcome: string; reason?: string; ms?: number | null; files?: number; findings?: number; fix?: number; existing?: number; typeAware?: string; rules?: Record<string, number>; hotspots?: number; worstCognitive?: number | null; worstCyclomatic?: number | null; inScope?: boolean; new?: number; deadCode?: number | null; complexity?: number | null; duplicates?: number | null; issues?: number; issuesTotal?: number | null; unresolvedImports?: number; strictGaps?: number | null };
-type State = { args: Args; root: string; scope: Scope | null; diff: DiffData; oxlintConfig: string | null; effectConfig?: string | null; effectSkip?: string | null; fallowConfig: string | null; sources: string[]; doctorItems?: DeepItem[] };
+type Check = { name: string; outcome: Outcome; reason?: string; ms?: number | null; files?: number; findings?: number; fix?: number; existing?: number; typeAware?: string; rules?: Record<string, number>; hotspots?: number; worstCognitive?: number | null; worstCyclomatic?: number | null; inScope?: boolean; new?: number; deadCode?: number | null; complexity?: number | null; duplicates?: number | null; issues?: number; issuesTotal?: number | null; unresolvedImports?: number; strictGaps?: number | null };
+type State = { args: Args; root: string; scope: Scope | null; diff: DiffData; oxlintConfig: string | null; effectConfig?: string | null; effectTempDir?: string | null; effectSkip?: string | null; fallowConfig: string | null; sources: string[]; doctorItems: DeepItem[] };
 
-const state = {} as State;
+const state: State = { args: defaultArgs(), root: process.cwd(), scope: null, diff: { added: new Map(), newFiles: new Set() }, oxlintConfig: null, fallowConfig: null, sources: [], doctorItems: [] };
 
 function run(bin: string, args: string[], opts: RunOpts = {}): RunResult {
   const started = Date.now();
@@ -219,66 +255,75 @@ function gitScopeFiles(args: string[]): string[] | null {
   return [...new Set(tsPaths(r.stdout.split("\n")))];
 }
 
-// A scope is { kind, label, files, patch?, base?, note? } or null for the whole repository.
+function countFiles(n: number): string {
+  return n + " file" + (n === 1 ? "" : "s");
+}
+
+function filesScope(files: string[] | null): Scope {
+  const selected = tsPaths(files ?? []);
+  const present = selected.filter((f) => existsSync(join(state.root, f)));
+  const missing = selected.filter((f) => !present.includes(f));
+  return {
+    kind: "files",
+    label: "explicit files (" + countFiles(present.length) + ")",
+    files: present,
+    note: missing.length ? "ignored " + missing.length + " path(s) not found: " + missing.slice(0, 3).join(", ") : null,
+  };
+}
+
+function resolveGitScope(a: Args): Scope | null {
+  if (a.changed) {
+    const tracked = gitScopeFiles(["diff", "--name-only", "HEAD"]) ?? [];
+    const untracked = gitScopeFiles(["ls-files", "--others", "--exclude-standard"]) ?? [];
+    const files = [...new Set([...tracked, ...untracked])];
+    return {
+      kind: "changed",
+      label: "working tree vs HEAD (" + countFiles(files.length) + ")",
+      files,
+      patch: run("git", ["diff", "HEAD"]).stdout,
+      untracked,
+      note: untracked.length ? untracked.length + " untracked file(s) are linted but absent from fallow's diff" : null,
+    };
+  }
+  if (a.staged) {
+    const files = gitScopeFiles(["diff", "--cached", "--name-only"]) ?? [];
+    return { kind: "staged", label: "staged vs HEAD (" + countFiles(files.length) + ")", files, patch: run("git", ["diff", "--cached"]).stdout };
+  }
+  if (a.commit) {
+    const check = run("git", ["rev-parse", "--verify", "--quiet", a.commit + "^{commit}"]);
+    if (!check.ok) return { kind: "error", label: "commit '" + a.commit + "' not found", files: [], error: true };
+    const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+    const hasParent = run("git", ["rev-parse", "--verify", "--quiet", a.commit + "^"]).ok;
+    const from = hasParent ? a.commit + "^" : EMPTY_TREE;
+    const files = gitScopeFiles(["diff", "--name-only", from, a.commit]) ?? [];
+    const subject = run("git", ["log", "-1", "--pretty=%h %s", a.commit]).stdout.trim();
+    return { kind: "commit", label: "commit " + subject, files, patch: run("git", ["diff", from, a.commit]).stdout, base: hasParent ? a.commit + "^" : null };
+  }
+  if (a.pr) {
+    const gh = run("gh", ["pr", "diff", String(a.pr), "--name-only"]);
+    if (!gh.ok) return { kind: "error", label: "gh pr diff " + a.pr + " failed: " + (gh.stderr || "").trim().split("\n")[0].slice(0, 140), files: [], error: true };
+    const files = [...new Set(tsPaths(gh.stdout.split("\n")))];
+    return { kind: "pr", label: "pull request #" + a.pr + " (" + countFiles(files.length) + ")", files, patch: run("gh", ["pr", "diff", String(a.pr)]).stdout };
+  }
+  if (a.base) {
+    const check = run("git", ["rev-parse", "--verify", "--quiet", a.base + "^{commit}"]);
+    if (!check.ok) return { kind: "error", label: "base ref '" + a.base + "' not found", files: [], error: true };
+    const mb = run("git", ["merge-base", a.base, "HEAD"]);
+    const base = mb.ok ? mb.stdout.trim() : a.base;
+    const files = gitScopeFiles(["diff", "--name-only", base + "...HEAD"]) ?? [];
+    return { kind: "base", label: "branch vs " + a.base + " (" + countFiles(files.length) + ")", files, patch: run("git", ["diff", base + "...HEAD"]).stdout, base };
+  }
+  return null;
+}
+
 function resolveScope(info: Info): Scope | null {
   const a = state.args;
-  const mk = (kind: ScopeKind, label: string, files: string[], extra: Partial<Scope> = {}): Scope => ({ kind, label, files, ...extra });
-  const count = (n: number): string => `${n} file${n === 1 ? "" : "s"}`;
-
-  if (a.files) {
-    const ts = tsPaths(a.files);
-    const present = ts.filter((f) => existsSync(join(state.root, f)));
-    const missing = ts.filter((f) => !present.includes(f));
-    return mk("files", `explicit files (${count(present.length)})`, present, {
-      note: missing.length ? `ignored ${missing.length} path(s) not found: ${missing.slice(0, 3).join(", ")}` : null,
-    });
-  }
+  if (a.files) return filesScope(a.files);
   if (!info.isGit) {
     if (a.changed || a.staged || a.commit || a.base || a.pr) return { kind: "none", label: "not a git repository", files: [] };
     return null;
   }
-  if (a.changed) {
-    const tracked = gitScopeFiles(["diff", "--name-only", "HEAD"]) || [];
-    const untracked = gitScopeFiles(["ls-files", "--others", "--exclude-standard"]) || [];
-    const files = [...new Set([...tracked, ...untracked])];
-    const patch = run("git", ["diff", "HEAD"]).stdout;
-    return mk("changed", `working tree vs HEAD (${count(files.length)})`, files, {
-      patch, untracked,
-      note: untracked.length ? `${untracked.length} untracked file(s) are linted but absent from fallow's diff` : null,
-    });
-  }
-  if (a.staged) {
-    const files = gitScopeFiles(["diff", "--cached", "--name-only"]) || [];
-    return mk("staged", `staged vs HEAD (${count(files.length)})`, files, { patch: run("git", ["diff", "--cached"]).stdout });
-  }
-  if (a.commit) {
-    const check = run("git", ["rev-parse", "--verify", "--quiet", a.commit + "^{commit}"]);
-    if (!check.ok) return { kind: "error", label: `commit '${a.commit}' not found`, files: [], error: true };
-    const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-    const hasParent = run("git", ["rev-parse", "--verify", "--quiet", a.commit + "^"]).ok;
-    const from = hasParent ? a.commit + "^" : EMPTY_TREE;
-    const files = gitScopeFiles(["diff", "--name-only", from, a.commit]) || [];
-    const patch = run("git", ["diff", from, a.commit]).stdout;
-    const subject = run("git", ["log", "-1", "--pretty=%h %s", a.commit]).stdout.trim();
-    return mk("commit", `commit ${subject}`, files, { patch, base: hasParent ? a.commit + "^" : null });
-  }
-  if (a.pr) {
-    const gh = run("gh", ["pr", "diff", String(a.pr), "--name-only"]);
-    if (!gh.ok) return { kind: "error", label: `gh pr diff ${a.pr} failed: ${(gh.stderr || "").trim().split("\n")[0].slice(0, 140)}`, files: [], error: true };
-    const files = [...new Set(tsPaths(gh.stdout.split("\n")))];
-    const patch = run("gh", ["pr", "diff", String(a.pr)]).stdout;
-    return mk("pr", `pull request #${a.pr} (${count(files.length)})`, files, { patch });
-  }
-  if (a.base) {
-    const check = run("git", ["rev-parse", "--verify", "--quiet", a.base + "^{commit}"]);
-    if (!check.ok) return { kind: "error", label: `base ref '${a.base}' not found`, files: [], error: true };
-    const mb = run("git", ["merge-base", a.base, "HEAD"]);
-    const base = mb.ok ? mb.stdout.trim() : a.base;
-    const files = gitScopeFiles(["diff", "--name-only", `${base}...HEAD`]) || [];
-    const patch = run("git", ["diff", `${base}...HEAD`]).stdout;
-    return mk("base", `branch vs ${a.base} (${count(files.length)})`, files, { base, patch });
-  }
-  return null;
+  return resolveGitScope(a);
 }
 
 function inScope(scope: Scope | null, file: string | null | undefined): boolean {
@@ -288,7 +333,7 @@ function inScope(scope: Scope | null, file: string | null | undefined): boolean 
 }
 
 // Unified diff → { added: Map<file, Set<line>>, newFiles: Set<file> } for new-file line numbers.
-function parseDiff(patch: string | null | undefined): DiffData {
+export function parseDiff(patch: string | null | undefined): DiffData {
   const added = new Map<string, Set<number>>();
   const newFiles = new Set<string>();
   let file: string | null = null;
@@ -297,7 +342,7 @@ function parseDiff(patch: string | null | undefined): DiffData {
   for (const line of (patch || "").split("\n")) {
     if (line.startsWith("diff --git ")) {
       const m = line.match(/ b\/(.+)$/);
-      file = m ? m[1]! : null;
+      file = m?.[1] ?? null;
       inHunk = false;
       continue;
     }
@@ -310,13 +355,15 @@ function parseDiff(patch: string | null | undefined): DiffData {
     }
     if (line.startsWith("@@")) {
       const m = line.match(/\+(\d+)(?:,(\d+))?/);
-      if (m) { newLine = Number(m[1]!); inHunk = true; }
+      const lineNo = m?.[1];
+      if (lineNo !== undefined) { newLine = Number(lineNo); inHunk = true; }
       continue;
     }
     if (!inHunk || !file) continue;
     if (line.startsWith("+")) {
-      if (!added.has(file)) added.set(file, new Set<number>());
-      added.get(file)!.add(newLine);
+      const set = added.get(file) ?? new Set<number>();
+      set.add(newLine);
+      added.set(file, set);
       newLine++;
     } else if (line.startsWith("-")) {
       // deleted line: new-file numbering does not advance
@@ -343,96 +390,102 @@ function introducedByDiff(file: string, line: number | undefined): boolean {
   if (!scope) return true;
   if (scope.kind === "files") return true;
   const f = relPath(file);
-  if (scope.untracked && scope.untracked.includes(f)) return true;
+  if (scope.kind === "changed" && scope.untracked.includes(f)) return true;
   if (state.diff.newFiles.has(f)) return true;
   const set = state.diff.added.get(f);
   return Boolean(set && set.has(Number(line)));
 }
 
-function stepOxlint(files: string[] | null): OxlintResult {
-  const cfg = state.effectConfig || state.oxlintConfig;
-  const targets = (files && files.length ? files : state.sources).map((f) => (isAbsolute(f) ? f : join(state.root, f)));
-  if (!targets.length) return { tool: "oxlint", skipped: "no TypeScript sources found" };
-  const chunkSize = 400;
+export function parseOxlintLine(l: string): OxlintItem | null {
+  if (!/^.+?\.(ts|tsx|mts|cts):\d+:\d+:/.test(l.trim())) return null;
+  const m = l.match(/^(.+?):(\d+):(\d+):\s+(?:warning|error|info)\s+([a-z0-9-]+)\(([a-z0-9-]+)\):\s*(.*)$/i);
+  if (!m) return null;
+  const [, file, lineNo, , , rule, rawText] = m;
+  if (!file || !lineNo || !rule) return null;
+  let text = rawText || "";
+  let help: string | null = null;
+  const hi = text.indexOf(" help: ");
+  if (hi >= 0) { help = text.slice(hi + 7).trim(); text = text.slice(0, hi).trim(); }
+  return { source: "oxlint", file, line: Number(lineNo), rule, guideline: guidelineFor(rule) || null, message: text, help };
+}
+
+function runOxlint(targets: string[], cfg: string | null): { stdout: string; stderr: string; ms: number; status: number; error: Error | undefined; typeAwareFailed: boolean } {
   const chunks: string[][] = [];
-  for (let i = 0; i < targets.length; i += chunkSize) chunks.push(targets.slice(i, i + chunkSize));
-
+  for (let i = 0; i < targets.length; i += 400) chunks.push(targets.slice(i, i + 400));
   let typeAwareFailed = false;
-  let stdout = "";
-  let stderr = "";
-  let ms = 0;
-  let badStatus = 0;
-  let spawnError: Error | undefined = undefined;
-
+  let stdout = "", stderr = "", ms = 0, badStatus = 0;
+  let spawnError: Error | undefined;
   const runChunk = (part: string[], typeAware: boolean): RunResult => {
-    const args = [...part];
-    if (cfg) args.unshift("-c", cfg);
+    const args = [...(cfg ? ["-c", cfg] : []), ...part];
     if (typeAware) return npxMany([OXLINT, "oxlint-tsgolint"], ["oxlint", "--type-aware", ...args]);
     return npx(OXLINT, args);
   };
-
   for (const part of chunks) {
-    let cr = runChunk(part, Boolean(state.args.typeAware) && !typeAwareFailed);
+    let run = runChunk(part, Boolean(state.args.typeAware) && !typeAwareFailed);
     if (state.args.typeAware && !typeAwareFailed) {
-      const failedNow = (cr.status ?? 0) > 1 || /Failed to find type-aware linter|Failed to parse oxlint configuration|Cannot find module|Error \[/.test(cr.stdout + cr.stderr);
+      const failedNow = (run.status ?? 0) > 1 || /Failed to find type-aware linter|Failed to parse oxlint configuration|Cannot find module|Error \[/.test(run.stdout + run.stderr);
       if (failedNow) {
         typeAwareFailed = true;
-        cr = runChunk(part, false);
+        run = runChunk(part, false);
       }
     }
-    stdout += cr.stdout;
-    stderr += cr.stderr;
-    ms += cr.ms;
-    if ((cr.status ?? 0) > 1) badStatus = cr.status ?? 1;
-    if (cr.error) spawnError = cr.error;
+    stdout += run.stdout;
+    stderr += run.stderr;
+    ms += run.ms;
+    if ((run.status ?? 0) > 1) badStatus = run.status ?? 1;
+    if (run.error) spawnError = run.error;
   }
-  const r = { stdout, stderr, ms, status: badStatus, error: spawnError };
-  const lines = (r.stdout + r.stderr).split("\n").filter((l) => /^\S+\.tsx?:\d+/.test(l.trim()) || /^×|Found|warning|error/.test(l.trim()));
+  return { stdout, stderr, ms, status: badStatus, error: spawnError, typeAwareFailed };
+}
+
+function summarizeOxlint(stdout: string): { items: OxlintItem[]; byRule: Record<string, number>; byGuideline: Record<string, number>; tsconfigError: boolean; parseFailed: boolean } {
   const byRule: Record<string, number> = {};
-  for (const l of r.stdout.split("\n")) {
-    const m = l.match(/\(([a-z0-9-]+)\)/i);
-    if (!m || m[1] === "tsconfig-error") continue;
-    if (/requires the .strictNullChecks. compiler option/.test(l)) continue;
-    const rule = m[1]!;
-    byRule[rule] = (byRule[rule] || 0) + 1;
+  for (const line of stdout.split("\n")) {
+    const rule = line.match(/\(([a-z0-9-]+)\)/i)?.[1];
+    if (!rule || rule === "tsconfig-error") continue;
+    if (/requires the .strictNullChecks. compiler option/.test(line)) continue;
+    byRule[rule] = (byRule[rule] ?? 0) + 1;
   }
-  const tsconfigError = /tsconfig-error|requires the .strictNullChecks. compiler option/.test(r.stdout);
-  const toolFailure = (r.status ?? 0) > 1 || Boolean(r.error);
+  const tsconfigError = /tsconfig-error|requires the .strictNullChecks. compiler option/.test(stdout);
   const byGuideline: Record<string, number> = {};
   for (const [rule, count] of Object.entries(byRule)) {
-    const g = guidelineFor(rule);
-    if (g) byGuideline[g] = (byGuideline[g] || 0) + count;
+    const guideline = guidelineFor(rule);
+    if (guideline !== undefined) byGuideline[String(guideline)] = (byGuideline[String(guideline)] ?? 0) + count;
   }
-  const items = r.stdout.split("\n").filter((l) => /^.+?\.(ts|tsx|mts|cts):\d+:\d+:/.test(l.trim())).map((l): OxlintItem | null => {
-    const m = l.match(/^(.+?):(\d+):(\d+):\s+(?:warning|error|info)\s+([a-z0-9-]+)\(([a-z0-9-]+)\):\s*(.*)$/i);
-    if (!m) return null;
-    let text = m[6] || "";
-    let help: string | null = null;
-    const hi = text.indexOf(" help: ");
-    if (hi >= 0) { help = text.slice(hi + 7).trim(); text = text.slice(0, hi).trim(); }
-    const rule = m[5]!;
-    return { source: "oxlint", file: m[1]!, line: Number(m[2]!), rule, guideline: guidelineFor(rule) || null, message: text, help };
-  }).filter((it): it is OxlintItem => it !== null);
-  for (const it of items) it.introduced = introducedByDiff(it.file, it.line);
-  const total = items.length || Object.values(byRule).reduce((a, b) => a + b, 0);
-  const introducedCount = items.filter((i) => i.introduced).length;
-  const fallbackNew = items.length ? introducedCount : state.scope ? 0 : total;
+  const candidateLines = stdout.split("\n").filter((line) => /^.+?\.(ts|tsx|mts|cts):\d+:\d+:/.test(line.trim()));
+  const items = candidateLines.map(parseOxlintLine).filter((it): it is OxlintItem => it !== null);
+  const parseFailed = candidateLines.length > 0 && items.length === 0;
+  return { items, byRule, byGuideline, tsconfigError, parseFailed };
+}
+
+function stepOxlint(files: string[] | null): OxlintResult {
+  const targets = (files && files.length ? files : state.sources).map((f) => (isAbsolute(f) ? f : join(state.root, f)));
+  if (!targets.length) return { tool: "oxlint", skipped: "no TypeScript sources found" };
+  const r = runOxlint(targets, state.effectConfig || state.oxlintConfig);
+  const summary = summarizeOxlint(r.stdout);
+  for (const item of summary.items) item.introduced = introducedByDiff(item.file, item.line);
+  const toolFailure = (r.status ?? 0) > 1 || Boolean(r.error) || summary.parseFailed;
+  const total = summary.items.length || Object.values(summary.byRule).reduce((a, b) => a + b, 0);
+  const introducedCount = summary.items.filter((i) => i.introduced).length;
+  const fallbackNew = summary.items.length ? introducedCount : state.scope ? 0 : total;
   return {
     tool: "oxlint", ran: true, toolFailure, scanned: targets.length,
-    typeAware: state.args.typeAware ? (typeAwareFailed ? "failed" : tsconfigError ? "unavailable (repo tsconfig lacks types)" : "on") : "off",
+    typeAware: state.args.typeAware ? (r.typeAwareFailed ? "failed" : summary.tsconfigError ? "unavailable (repo tsconfig lacks types)" : "on") : "off",
     ms: r.ms, findings: total, introduced: fallbackNew, preExisting: total - fallbackNew,
-    byRule, byGuideline, items, log: r.stderr,
+    byRule: summary.byRule, byGuideline: summary.byGuideline, items: summary.items, log: r.stderr,
+    note: summary.parseFailed ? "oxlint output format not recognized" : undefined,
   };
 }
+
 
 function stepFallow(): HealthResult {
   const args = ["health", "--format", "json", "--max-cognitive", String(state.args.maxCognitive), "--max-cyclomatic", String(state.args.maxCyclomatic)];
   if (state.fallowConfig) args.push("--config", state.fallowConfig);
   args.push("--root", state.root);
   const r = npx(FALLOW, args);
-  let data: FallowData | null = null;
-  try { data = JSON.parse(r.stdout) as FallowData; } catch {}
-  let findings: HealthFinding[] = (data?.findings || []).map((f) => ({ fn: f.name, file: f.path, line: f.line, cognitive: f.cognitive, cyclomatic: f.cyclomatic, lines: f.line_count }));
+  const parsed = parseFallowResult(r.stdout);
+  if (!parsed.ok) return { tool: "fallow:health", toolFailure: true, note: "health analysis produced no usable JSON: " + parsed.error, log: r.stderr };
+  let findings: HealthFinding[] = (parsed.data.findings ?? []).map((f) => ({ fn: f.name, file: f.path, line: f.line, cognitive: f.cognitive, cyclomatic: f.cyclomatic, lines: f.line_count }));
   const total = findings.length;
   if (state.scope && state.scope.files.length) findings = findings.filter((f) => inScope(state.scope, f.file));
   return {
@@ -446,118 +499,186 @@ function stepFallow(): HealthResult {
   };
 }
 
-function stepFallowAudit(info: Info): AuditResult {
-  if (!info.isGit && !state.args.pr) return { tool: "fallow:audit", skipped: "not a git repository" };
-  const scope = state.scope;
-  const auditArgs: string[] = ["audit", "--format", "json"];
-  let base: string | null = null;
-  let patchFile: string | null = null;
-  let cleaned: string | null = null;
+type AuditPrep = { ok: true; auditArgs: string[]; base: string | null; cleanup?: string } | { ok: false; result: AuditResult };
+type AuditConversion = Pick<AuditResult, "verdict" | "clientFiltered" | "deadCode" | "complexity" | "duplication" | "introduced" | "newDeadCode" | "newComplexity" | "newDup" | "newItems" | "existingItems" | "findings">;
 
-  if (scope && scope.kind === "base") {
-    base = scope.base ?? null;
-    if (base !== null) auditArgs.push("--base", base);
-  } else if (scope && scope.kind === "staged") {
-    auditArgs.push("--staged");
-  } else if (scope && (scope.kind === "changed" || scope.kind === "commit" || scope.kind === "pr")) {
-    if (!scope.patch || !scope.patch.trim()) return { tool: "fallow:audit", skipped: "no diff to audit (untracked-only change)" };
+function auditArgsForScope(scope: Scope): AuditPrep | null {
+  const baseArgs = ["audit", "--format", "json"];
+  if (scope.kind === "base") return { ok: true, auditArgs: [...baseArgs, "--base", scope.base], base: scope.base };
+  if (scope.kind === "staged") return { ok: true, auditArgs: [...baseArgs, "--staged"], base: null };
+  if (scope.kind === "changed" || scope.kind === "commit" || scope.kind === "pr") {
+    if (!scope.patch.trim()) return { ok: false, result: { tool: "fallow:audit", skipped: "no diff to audit (untracked-only change)" } };
     const dir = mkdtempSync(join(tmpdir(), "maintain-"));
-    patchFile = join(dir, "scope.patch");
+    const patchFile = join(dir, "scope.patch");
     writeFileSync(patchFile, scope.patch);
-    cleaned = dir;
-    auditArgs.push("--diff-file", patchFile);
-  } else if (scope && (scope.kind === "files" || scope.kind === "none")) {
-    return { tool: "fallow:audit", skipped: "explicit file list has no diff; pass --changed, --commit, --base or --pr for audit" };
-  } else {
-    const ref = state.args.base;
-    if (ref) {
-      const check = run("git", ["rev-parse", "--verify", "--quiet", ref + "^{commit}"]);
-      if (!check.ok) return { tool: "fallow:audit", toolFailure: true, base: ref, note: `base ref '${ref}' does not exist in this repository` };
-    }
-    base = ref || (info.base && info.base.mergeBase) || null;
-    if (!base) return { tool: "fallow:audit", skipped: "no base ref (pass --base, or set an upstream branch)" };
-    auditArgs.push("--base", base);
+    return { ok: true, auditArgs: [...baseArgs, "--diff-file", patchFile], base: null, cleanup: dir };
   }
+  if (scope.kind === "files" || scope.kind === "none") {
+    return { ok: false, result: { tool: "fallow:audit", skipped: "explicit file list has no diff; pass --changed, --commit, --base or --pr for audit" } };
+  }
+  return null;
+}
 
-  if (state.fallowConfig) auditArgs.push("--config", state.fallowConfig);
-  auditArgs.push("--root", state.root);
-  const r = npx(FALLOW, auditArgs);
-  if (cleaned) { try { rmSync(cleaned, { recursive: true, force: true }); } catch {} }
-  let data: FallowData | null = null;
-  try { data = JSON.parse(r.stdout) as FallowData; } catch {}
-  if (!data || data.error) {
-    return { tool: "fallow:audit", toolFailure: true, base, note: data?.message || "audit produced no JSON", log: r.stderr };
+function prepareAuditArgs(info: Info, scope: Scope | null): AuditPrep {
+  if (!info.isGit && !state.args.pr) return { ok: false, result: { tool: "fallow:audit", skipped: "not a git repository" } };
+  const byScope = scope ? auditArgsForScope(scope) : null;
+  if (byScope) return byScope;
+  const baseArgs = ["audit", "--format", "json"];
+  const ref = state.args.base;
+  if (ref) {
+    const check = run("git", ["rev-parse", "--verify", "--quiet", ref + "^{commit}"]);
+    if (!check.ok) return { ok: false, result: { tool: "fallow:audit", toolFailure: true, base: ref, note: "base ref '" + ref + "' does not exist in this repository" } };
   }
-  // fallow's --diff-file only narrows when the patch matches the working tree; for commit / PR / other
-  // refs it reports project-wide numbers. Scope the counts to the same file list the other steps use.
+  const base = ref || (info.base && info.base.mergeBase) || null;
+  if (!base) return { ok: false, result: { tool: "fallow:audit", skipped: "no base ref (pass --base, or set an upstream branch)" } };
+  return { ok: true, auditArgs: [...baseArgs, "--base", base], base };
+}
+
+function convertAuditData(data: FallowData, scope: Scope | null): AuditConversion {
   const clientFilter = Boolean(scope && scope.files.length && scope.kind !== "base");
   const scoped = <T,>(arr: T[] | undefined, pathOf: (x: T) => string | undefined): T[] => (arr || []).filter((x) => !clientFilter || inScope(scope, pathOf(x)));
   const isNew = <T extends { introduced?: boolean; line?: number | null }>(x: T, pathOf: (x: T) => string | undefined): boolean => x.introduced === true || (x.introduced === undefined && introducedByDiff(pathOf(x) ?? "", x.line ?? undefined));
-
   const dc = data.dead_code || {};
   const unusedExports = scoped(dc.unused_exports, (x) => x.path);
   const unusedFiles = scoped(dc.unused_files, (x) => x.path);
   const unusedTypes = scoped(dc.unused_types, (x) => x.path);
-  const cxList = scoped((data.complexity && data.complexity.findings) || [], (f) => f.path);
-  const groups = scoped((data.duplication && data.duplication.clone_groups) || [], (g) => ((g.instances || [])[0] || {}).file);
-
-  const deadCode = unusedExports.length + unusedFiles.length + unusedTypes.length;
-  const complexity = cxList.length;
-  const duplication = groups.length;
-  const newDeadCode = [...unusedExports, ...unusedFiles, ...unusedTypes].filter((x) => isNew(x, (y) => y.path)).length;
-  const newComplexity = cxList.filter((f) => isNew(f, (y) => y.path)).length;
-  const newDup = groups.filter((g) => g.introduced === true).length;
-
+  const cxList = scoped(data.complexity?.findings, (f) => f.path);
+  const groups = scoped(data.duplication?.clone_groups, (g) => (g.instances || [])[0]?.file);
   const allDc = [...unusedExports, ...unusedTypes, ...unusedFiles];
   const dcItem = (x: FallowRaw): AuditItem => x.export_name
-    ? { source: "fallow", kind: "unused-export", name: x.export_name, file: x.path, line: x.line ?? null, message: `export ${x.export_name} is never imported` }
+    ? { source: "fallow", kind: "unused-export", name: x.export_name, file: x.path, line: x.line ?? null, message: "export " + x.export_name + " is never imported" }
     : { source: "fallow", kind: "unused-file", file: x.path, line: null, message: "file is not reachable from any entry point" };
   const cxItem = (f: FallowRaw): AuditItem => ({
     source: "fallow", kind: "complexity", name: f.name, file: f.path, line: f.line, guideline: "r7",
     cognitive: f.cognitive, cyclomatic: f.cyclomatic,
-    message: `${f.name}: cognitive ${f.cognitive}, cyclomatic ${f.cyclomatic}`,
+    message: (f.name || "") + ": cognitive " + f.cognitive + ", cyclomatic " + f.cyclomatic,
   });
   const dupItem = (g: CloneGroup): AuditItem => {
     const inst: { file?: string; start_line?: number } = (g.instances || [])[0] || {};
-    return { source: "fallow", kind: "duplicate", name: g.suggested_name || null, file: inst.file || null, line: inst.start_line ?? null, tokens: g.token_count, message: `clone group of ${(g.instances || []).length} instances, ${g.token_count} tokens` };
+    return { source: "fallow", kind: "duplicate", name: g.suggested_name || null, file: inst.file || null, line: inst.start_line ?? null, tokens: g.token_count, message: "clone group of " + (g.instances || []).length + " instances, " + g.token_count + " tokens" };
   };
-  const newItems: AuditItem[] = [
-    ...allDc.filter((x) => isNew(x, (y) => y.path)).map(dcItem),
-    ...cxList.filter((f) => isNew(f, (y) => y.path)).map(cxItem),
-    ...groups.filter((g) => g.introduced === true).map(dupItem),
-  ];
-  const existingItems: AuditItem[] = [
-    ...allDc.filter((x) => !isNew(x, (y) => y.path)).map(dcItem),
-    ...cxList.filter((f) => !isNew(f, (y) => y.path)).map(cxItem),
-    ...groups.filter((g) => g.introduced !== true).map(dupItem),
-  ];
-
+  const newDeadCode = [...unusedExports, ...unusedFiles, ...unusedTypes].filter((x) => isNew(x, (y) => y.path)).length;
+  const newComplexity = cxList.filter((f) => isNew(f, (y) => y.path)).length;
+  const newDup = groups.filter((g) => g.introduced === true).length;
   return {
-    tool: "fallow:audit", ran: r.status === 0 || r.status === 1, toolFailure: (r.status ?? 0) > 1 || Boolean(r.error),
-    ms: r.ms, base, scope: scope ? scope.kind : "auto", verdict: data.verdict ?? null,
-    clientFiltered: clientFilter,
-    deadCode, complexity, duplication,
-    introduced: newDeadCode + newComplexity + newDup,
-    newDeadCode, newComplexity, newDup,
-    newItems, existingItems,
+    verdict: data.verdict ?? null, clientFiltered: clientFilter,
+    deadCode: allDc.length, complexity: cxList.length, duplication: groups.length,
+    introduced: newDeadCode + newComplexity + newDup, newDeadCode, newComplexity, newDup,
+    newItems: [
+      ...allDc.filter((x) => isNew(x, (y) => y.path)).map(dcItem),
+      ...cxList.filter((f) => isNew(f, (y) => y.path)).map(cxItem),
+      ...groups.filter((g) => g.introduced === true).map(dupItem),
+    ],
+    existingItems: [
+      ...allDc.filter((x) => !isNew(x, (y) => y.path)).map(dcItem),
+      ...cxList.filter((f) => !isNew(f, (y) => y.path)).map(cxItem),
+      ...groups.filter((g) => g.introduced !== true).map(dupItem),
+    ],
     findings: cxList.slice(0, 8).map((f) => ({ name: f.name, path: f.path, line: f.line, cognitive: f.cognitive, cyclomatic: f.cyclomatic })),
-    log: r.stderr,
   };
 }
 
+function stepFallowAudit(info: Info): AuditResult {
+  const scope = state.scope;
+  const prep = prepareAuditArgs(info, scope);
+  if (!prep.ok) return prep.result;
+  if (state.fallowConfig) prep.auditArgs.push("--config", state.fallowConfig);
+  prep.auditArgs.push("--root", state.root);
+  const r = npx(FALLOW, prep.auditArgs);
+  if (prep.cleanup) removeDir(prep.cleanup);
+  const parsed = parseFallowResult(r.stdout);
+  if (!parsed.ok) return { tool: "fallow:audit", toolFailure: true, base: prep.base, note: "audit produced no usable JSON: " + parsed.error, log: r.stderr };
+  if (parsed.data.error) return { tool: "fallow:audit", toolFailure: true, base: prep.base, note: parsed.data.message || "audit produced no JSON", log: r.stderr };
+  const converted = convertAuditData(parsed.data, scope);
+  return {
+    tool: "fallow:audit", ran: r.status === 0 || r.status === 1, toolFailure: (r.status ?? 0) > 1 || Boolean(r.error),
+    ms: r.ms, base: prep.base, scope: scope ? scope.kind : "auto", log: r.stderr, ...converted,
+  };
+}
+
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const asString = (v: unknown): string | undefined => typeof v === "string" ? v : undefined;
+const asNumber = (v: unknown): number | undefined => typeof v === "number" ? v : undefined;
+const asBoolean = (v: unknown): boolean | undefined => typeof v === "boolean" ? v : undefined;
+const asArray = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
+const errorMessage = (cause: unknown): string => cause instanceof Error ? cause.message : String(cause);
+function removeDir(dir: string): void {
+  try { rmSync(dir, { recursive: true, force: true }); } catch (cause) { console.error("warning: cannot remove " + dir + ": " + errorMessage(cause)); }
+}
+
+function parseFallowFinding(v: unknown): FallowRaw | null {
+  if (!isRecord(v)) return null;
+  return {
+    name: asString(v.name), path: asString(v.path), line: asNumber(v.line),
+    export_name: asString(v.export_name) ?? null, introduced: asBoolean(v.introduced),
+    cognitive: asNumber(v.cognitive), cyclomatic: asNumber(v.cyclomatic), line_count: asNumber(v.line_count),
+  };
+}
+
+function parseFindingsList(v: unknown): FallowRaw[] {
+  return asArray(v).map(parseFallowFinding).filter((f): f is FallowRaw => f !== null);
+}
+
+function parseFallowGroups(v: unknown): CloneGroup[] {
+  return asArray(v).filter(isRecord).map((g) => ({
+    instances: asArray(g.instances).filter(isRecord).map((inst) => ({ file: asString(inst.file), start_line: asNumber(inst.start_line) })),
+    introduced: asBoolean(g.introduced), suggested_name: asString(g.suggested_name) ?? null, token_count: asNumber(g.token_count),
+  }));
+}
+
+export function parseFallowResult(text: string): { ok: true; data: FallowData } | { ok: false; error: string } {
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); } catch (cause) { return { ok: false, error: errorMessage(cause) }; }
+  if (!isRecord(parsed)) return { ok: false, error: "expected a JSON object" };
+  const dead = isRecord(parsed.dead_code) ? parsed.dead_code : {};
+  const complexity = isRecord(parsed.complexity) ? parsed.complexity : {};
+  const duplication = isRecord(parsed.duplication) ? parsed.duplication : {};
+  return {
+    ok: true,
+    data: {
+      findings: parseFindingsList(parsed.findings),
+      dead_code: { unused_exports: parseFindingsList(dead.unused_exports), unused_files: parseFindingsList(dead.unused_files), unused_types: parseFindingsList(dead.unused_types) },
+      complexity: { findings: parseFindingsList(complexity.findings) },
+      duplication: { clone_groups: parseFallowGroups(duplication.clone_groups) },
+      verdict: asString(parsed.verdict) ?? null,
+      error: parsed.error,
+      message: asString(parsed.message),
+    },
+  };
+}
+
+function parseDoctorRaw(v: unknown): DoctorRaw | null {
+  if (!isRecord(v)) return null;
+  return {
+    filePath: asString(v.filePath), line: typeof v.line === "number" ? v.line : null,
+    rule: asString(v.rule), category: asString(v.category), message: asString(v.message), help: asString(v.help),
+  };
+}
+
+export function parseDoctorResult(text: string): { ok: true; diagnostics: DoctorRaw[] } | { ok: false; error: string } {
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); } catch (cause) { return { ok: false, error: errorMessage(cause) }; }
+  if (!isRecord(parsed)) return { ok: false, error: "expected a JSON object" };
+  const projects = asArray(parsed.projects).filter(isRecord);
+  const sourceList = Array.isArray(parsed.diagnostics) ? parsed.diagnostics : projects[0] && Array.isArray(projects[0].diagnostics) ? projects[0].diagnostics : [];
+  return { ok: true, diagnostics: asArray(sourceList).map(parseDoctorRaw).filter((d): d is DoctorRaw => d !== null) };
+}
+
 function tscConfigs(root: string): string[] {
-  const main = join(root, "tsconfig.json");
-  if (!existsSync(main)) return [];
+  const mainConfig = join(root, "tsconfig.json");
+  if (!existsSync(mainConfig)) return [];
   try {
-    const raw = readFileSync(main, "utf8")
+    const raw = readFileSync(mainConfig, "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/^\s*\/\/.*$/gm, "")
       .replace(/,\s*([}\]])/g, "$1");
-    const j = JSON.parse(raw) as { references?: Array<{ path?: string }>; files?: unknown[] };
-    const refs = (j.references || []).map((x) => (x && x.path) || "").filter(Boolean);
-    const filesEmpty = Array.isArray(j.files) && j.files.length === 0;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return ["tsconfig.json"];
+    const refs = asArray(parsed.references).map((x) => isRecord(x) ? asString(x.path) : undefined).filter((x): x is string => Boolean(x));
+    const filesEmpty = Array.isArray(parsed.files) && parsed.files.length === 0;
     if (filesEmpty && refs.length) return refs.map((x) => (x.endsWith(".json") ? x : join(x, "tsconfig.json")));
-  } catch {}
+  } catch (cause) { console.error("warning: cannot read tsconfig.json: " + errorMessage(cause)); }
   return ["tsconfig.json"];
 }
 
@@ -589,14 +710,14 @@ function stepTsc(info: Info): TscResult {
   const scoped = Boolean(state.scope && state.scope.files.length);
   const real = scoped
     ? allReal.filter((l) => {
-      const m = l.match(/^(.+?)\(\d+,\d+\): error TS/);
-      return Boolean(m && inScope(state.scope, m[1]!));
+      const file = l.match(/^(.+?)\(\d+,\d+\): error TS/)?.[1];
+      return file !== undefined && inScope(state.scope, file);
     })
     : allReal;
   const degraded = !info.hasNodeModules || unresolved.length > 0;
 
   if (incompatible.length && !real.length) {
-    const code = (incompatible[0]!.match(/TS\d+/) || ["TS51xx"])[0]!;
+    const code = incompatible[0]?.match(/TS\d+/)?.[0] ?? "TS51xx";
     return { tool: "tsc", ran: true, ms: base.ms, skipped: `tsconfig incompatible with the compiler (${code}: baseUrl removed)` };
   }
 
@@ -623,14 +744,14 @@ const DOCTOR_TAGS: Record<string, string> = {
   "no-fetch-in-effect": "r2", "no-fetch-response-used-without-status-check": "r2",
   "no-create-object-url-without-revoke": "r2", "no-missing-key": "r5", "no-array-index-key": "r5",
 };
-function stepReactDoctor(info: Info): DeepResult {
+function stepReactDoctor(): DeepResult {
   const args = [state.root, "--json", "--no-score", "--no-supply-chain"];
   if (state.scope && state.scope.kind === "base" && state.scope.base) args.push("--scope", "changed", "--base", state.scope.base);
   const r = npx("react-doctor@latest", args, { timeout: 300000 });
   if ((r.status ?? 0) > 2 || r.error) return { tool: "deep", toolFailure: true, note: "react-doctor failed to run", log: (r.stderr || "").slice(0, 400) };
-  let data: { diagnostics?: DoctorRaw[]; projects?: Array<{ diagnostics?: DoctorRaw[] }> } | null = null;
-  try { data = JSON.parse(r.stdout); } catch { return { tool: "deep", toolFailure: true, note: "react-doctor produced no JSON", log: (r.stderr || "").slice(0, 400) }; }
-  const raw: DoctorRaw[] = data!.diagnostics || ((data!.projects || [])[0] || {}).diagnostics || [];
+  const parsed = parseDoctorResult(r.stdout);
+  if (!parsed.ok) return { tool: "deep", toolFailure: true, note: "react-doctor produced no usable JSON: " + parsed.error, log: (r.stderr || "").slice(0, 400) };
+  const raw = parsed.diagnostics;
   const items: DeepItem[] = raw.map((d): DeepItem => {
     const file = relPath(d.filePath || "");
     const line = d.line || null;
@@ -647,257 +768,310 @@ function stepReactDoctor(info: Info): DeepResult {
   };
 }
 
-function main() {
-  state.args = parseArgs(process.argv.slice(2));
-  state.root = state.args.root;
-  const selfDir = new URL(".", import.meta.url).pathname;
-  // Only the skill's own configs — never the target repo's.
-  const candidates = [process.env.MAINTAIN_LINTRC, resolve(selfDir, "../references/lint.json")].filter((p): p is string => Boolean(p));
-  state.oxlintConfig = candidates.find((p) => existsSync(p)) || null;
-  if (state.args.effectRules && state.oxlintConfig) {
-    const pluginCandidates = [
-      join(state.root, "node_modules", "eslint-plugin-react-you-might-not-need-an-effect", "dist", "index.mjs"),
-      join(homedir(), ".cache", "maintainable-code", "plugins", "node_modules", "eslint-plugin-react-you-might-not-need-an-effect", "dist", "index.mjs"),
-    ];
-    const pluginPath = pluginCandidates.find((p) => existsSync(p));
-    if (pluginPath) {
-      try {
-        const merged = JSON.parse(readFileSync(state.oxlintConfig, "utf8")) as LintConfig;
-        merged.jsPlugins = [pluginPath];
-        merged.rules = { ...(merged.rules || {}),
-          "react-you-might-not-need-an-effect/no-derived-state": "error",
-          "react-you-might-not-need-an-effect/no-chain-state-updates": "error",
-          "react-you-might-not-need-an-effect/no-event-handler": "error",
-          "react-you-might-not-need-an-effect/no-adjust-state-on-prop-change": "error",
-          "react-you-might-not-need-an-effect/no-reset-all-state-on-prop-change": "error",
-          "react-you-might-not-need-an-effect/no-pass-live-state-to-parent": "error",
-          "react-you-might-not-need-an-effect/no-pass-data-to-parent": "error",
-          "react-you-might-not-need-an-effect/no-external-store-subscription": "error",
-          "react-you-might-not-need-an-effect/no-initialize-state": "error",
-        };
-        const tmp = join(mkdtempSync(join(tmpdir(), "react-skill-")), "lint.json");
-        writeFileSync(tmp, JSON.stringify(merged));
-        state.effectConfig = tmp;
-      } catch {}
-    } else {
-      state.effectSkip = "react-you-might-not-need-an-effect not installed (repo node_modules or ~/.cache/maintainable-code/plugins)";
-    }
+function pubFinding(it: OxlintItem | AuditItem | DeepItem): PubFinding {
+  const item = it as Partial<OxlintItem> & Partial<AuditItem> & Partial<DeepItem>;
+  const out: PubFinding = { origin: item.source === "fallow" ? "audit" : "lint", file: relPath(item.file || "") };
+  if (item.guideline) out.guideline = item.guideline;
+  if (item.rule) out.rule = item.rule;
+  if (item.kind) out.kind = item.kind;
+  if (item.name) out.name = item.name;
+  if (item.line) out.line = item.line;
+  if (item.message) out.message = item.message;
+  if (item.help) out.help = item.help;
+  if (item.cognitive != null) out.cognitive = item.cognitive;
+  if (item.cyclomatic != null) out.cyclomatic = item.cyclomatic;
+  return out;
+}
+
+function dedupeFindings(list: PubFinding[]): PubFinding[] {
+  const seen = new Map<string, Set<string>>();
+  const kept = list.filter((it) => {
+    if (!it.guideline || !it.file || it.line == null) return true;
+    const key = it.guideline + "|" + it.file + "|" + it.line;
+    const sources = seen.get(key) ?? new Set<string>();
+    if (sources.size && !sources.has(it.origin)) return false;
+    sources.add(it.origin);
+    seen.set(key, sources);
+    return true;
+  });
+  return kept.sort((a, b) => String(a.guideline ?? "zz").localeCompare(String(b.guideline ?? "zz")) || (a.file || "").localeCompare(b.file || "") || (a.line || 0) - (b.line || 0));
+}
+
+function makeCheck(name: string, s: Step, extra: Record<string, unknown> = {}): Check {
+  if (s.skipped) return { name, outcome: "skipped", reason: s.skipped };
+  if (s.toolFailure || (s.note && !s.ms)) return { name, outcome: "failed", reason: s.note || "tool failed", ms: s.ms ?? null };
+  return { name, outcome: "ok", ms: s.ms, ...extra };
+}
+
+function lintCheck(vLint: OxlintResult): Check {
+  return makeCheck("lint", vLint, {
+    outcome: vLint.typeAware && vLint.typeAware !== "off" && vLint.typeAware !== "on" ? "partial" : "ok",
+    files: vLint.scanned, findings: vLint.findings, fix: vLint.introduced || 0, existing: vLint.preExisting || 0,
+    typeAware: vLint.typeAware, rules: vLint.byRule,
+  });
+}
+
+function metricsCheck(vHealth: HealthResult): Check {
+  return makeCheck("metrics", vHealth, {
+    outcome: vHealth.warnedNoNodeModules ? "partial" : "ok",
+    hotspots: (vHealth.findings || []).length,
+    worstCognitive: vHealth.maxCognitive ?? null, worstCyclomatic: vHealth.maxCyclomatic ?? null,
+    inScope: Boolean(vHealth.scoped),
+  });
+}
+
+function auditCheck(vAudit: AuditResult): Check {
+  return makeCheck("audit", vAudit, {
+    outcome: "ok", new: vAudit.introduced || 0, deadCode: vAudit.deadCode ?? null,
+    complexity: vAudit.complexity ?? null, duplicates: vAudit.duplication ?? null,
+  });
+}
+
+function typecheckCheck(vTsc: TscResult): Check {
+  if (vTsc.skipped) return { name: "typecheck", outcome: "skipped", reason: vTsc.skipped };
+  const outcome: Outcome = vTsc.degraded || vTsc.ok === null ? "partial" : (vTsc.errors || 0) > 0 ? "issues" : "ok";
+  return makeCheck("typecheck", vTsc, {
+    outcome, issues: vTsc.errors || 0, issuesTotal: vTsc.errorsTotal ?? null,
+    unresolvedImports: vTsc.unresolvedImports || 0, strictGaps: vTsc.strictGaps ?? null,
+  });
+}
+
+function deepCheck(vDeep: DeepResult): Check {
+  return makeCheck("deep", vDeep, { outcome: "ok", findings: (vDeep.items || []).length, fix: vDeep.introduced || 0, existing: vDeep.preExisting || 0 });
+}
+
+function buildChecks(input: { lint: OxlintResult; health: HealthResult; audit: AuditResult; tsc: TscResult; deep: DeepResult; includeDeep: boolean }): Check[] {
+  const checks: Check[] = [lintCheck(input.lint), metricsCheck(input.health), auditCheck(input.audit), typecheckCheck(input.tsc)];
+  if (input.includeDeep) checks.push(deepCheck(input.deep));
+  return checks;
+}
+
+
+
+function typecheckInfo(c: Check): string {
+  if (c.outcome === "issues") {
+    const total = c.issuesTotal != null && c.issuesTotal !== c.issues ? " of " + c.issuesTotal + " repo-wide" : "";
+    return c.issues + " issue" + (c.issues === 1 ? "" : "s") + total + typecheckGaps(c);
   }
-  const analysisCandidates = [process.env.MAINTAIN_METRICSRC, resolve(selfDir, "../references/metrics.json")].filter((p): p is string => Boolean(p));
-  state.fallowConfig = analysisCandidates.find((p) => existsSync(p)) || null;
+  if (c.outcome === "partial") return "type-check incomplete" + typecheckGaps(c);
+  return "clean" + typecheckGaps(c);
+}
 
-  const info = projectInfo(state.root);
-  const scope = resolveScope(info);
-  state.scope = scope;
-  state.diff = parseDiff(scope && scope.patch);
-  if (scope && scope.error) {
-    console.error(`scope error: ${scope.label}`);
-    process.exit(2);
-  }
-  if (scope && scope.kind !== "none" && scope.files.length === 0) {
-    const report = {
-      skill: "react-maintainable-code", repo: state.root,
-      scope: { kind: scope.kind, label: scope.label, files: [] },
-      status: "clean", exitCode: 0, counts: { fix: 0, existing: 0, hotspots: 0 },
-      fix: [], existing: [], hotspots: [], checks: [], notes: ["no changed files in scope"],
-    };
-    if (state.args.json) { console.log(JSON.stringify(report, null, 2)); process.exit(0); }
-    console.log("react-maintainable-code");
-    console.log("");
-    console.log(`repo    ${state.root}`);
-    console.log(`scope   ${scope.label}`);
-    console.log("");
-    console.log("no changed files in scope");
-    console.log("");
-    console.log("RESULT  clean");
-    process.exit(0);
-  }
-  const files = scope && scope.files.length ? scope.files : null;
-  state.sources = collectSources(state.root);
-  const fallowDir = join(state.root, ".fallow");
-  const hadFallowDir = existsSync(fallowDir);
-  const vLint: OxlintResult = stepOxlint(files);
-  const vHealth: HealthResult = stepFallow();
-  const vAudit: AuditResult = stepFallowAudit(info);
-  const vTsc: TscResult = stepTsc(info);
-  const vDeep: DeepResult = state.args.reactDoctor ? stepReactDoctor(info) : { tool: "deep" };
-  const steps: Step[] = [vLint, vHealth, vAudit, vTsc, ...(state.args.reactDoctor ? [vDeep] : [])];
-  if (!hadFallowDir) { try { rmSync(fallowDir, { recursive: true, force: true }); } catch {} }
-  // ---- report -------------------------------------------------------------
-  state.doctorItems = vDeep.items || [];
-  const wholeRepo = !scope;
+function typecheckGaps(c: Check): string {
+  let info = "";
+  if (c.unresolvedImports) info += ", " + c.unresolvedImports + " unresolved imports";
+  if (c.strictGaps) info += ", " + c.strictGaps + " strict gaps";
+  return info;
+}
 
-  const pub = (it: OxlintItem | AuditItem | DeepItem): PubFinding => {
-    const item = it as Partial<OxlintItem> & Partial<AuditItem> & Partial<DeepItem>;
-    const out: PubFinding = { origin: item.source === "fallow" ? "audit" : "lint", file: relPath(item.file || "") };
-    if (item.guideline) out.guideline = item.guideline;
-    if (item.rule) out.rule = item.rule;
-    if (item.kind) out.kind = item.kind;
-    if (item.name) out.name = item.name;
-    if (item.line) out.line = item.line;
-    if (item.message) out.message = item.message;
-    if (item.help) out.help = item.help;
-    if (item.cognitive != null) out.cognitive = item.cognitive;
-    if (item.cyclomatic != null) out.cyclomatic = item.cyclomatic;
-    return out;
-  };
-
-  // The same function can be reported by oxlint (cyclomatic) and fallow (cognitive). Keep one.
-  const dedupe = (list: PubFinding[]): PubFinding[] => {
-    const seen = new Map<string, Set<string>>();
-    const kept = list.filter((it) => {
-      if (!it.guideline || !it.file || it.line == null) return true;
-      const key = `${it.guideline}|${it.file}|${it.line}`;
-      const sources = seen.get(key) || new Set<string>();
-      if (sources.size && !sources.has(it.origin)) return false; // other step already reported this
-      sources.add(it.origin);
-      seen.set(key, sources);
-      return true;
-    });
-    return kept.sort((a, b) => String(a.guideline ?? "zz").localeCompare(String(b.guideline ?? "zz")) || (a.file || "").localeCompare(b.file || "") || (a.line || 0) - (b.line || 0));
-  };
-
-  const doctorFix = (state.doctorItems || []).filter((i) => i.introduced);
-  const doctorExisting = (state.doctorItems || []).filter((i) => !i.introduced);
-  const fix = dedupe([
-    ...(vLint.items || []).filter((i) => i.introduced),
-    ...(vAudit.newItems || []),
-    ...doctorFix,
-  ].map(pub));
-
-  const existing = dedupe([
-    ...(vLint.items || []).filter((i) => !i.introduced),
-    ...(vAudit.existingItems || []),
-    ...doctorExisting,
-  ].map(pub));
-
-  const hotspots: Hotspot[] = (vHealth.findings || []).map((f) => ({
-    function: f.fn, file: relPath(f.file), line: f.line, cognitive: f.cognitive, cyclomatic: f.cyclomatic, lines: f.lines,
-  }));
-
-  const check = (name: string, s: Step, extra: Record<string, unknown> = {}): Check => {
-    if (s.skipped) return { name, outcome: "skipped", reason: s.skipped };
-    if (s.toolFailure || (s.note && !s.ms)) return { name, outcome: "failed", reason: s.note || "tool failed", ms: s.ms ?? null };
-    return { name, outcome: "ok", ms: s.ms, ...extra };
-  };
-  const tscOutcome = vTsc.skipped ? null
-    : vTsc.degraded || vTsc.ok === null ? "partial"
-      : (vTsc.errors || 0) > 0 ? "issues"
-        : "ok";
-  const checks: Check[] = [
-    check("lint", vLint, {
-      outcome: vLint.typeAware && vLint.typeAware !== "off" && vLint.typeAware !== "on" ? "partial" : "ok",
-      files: vLint.scanned, findings: vLint.findings, fix: vLint.introduced || 0, existing: vLint.preExisting || 0,
-      typeAware: vLint.typeAware, rules: vLint.byRule,
-    }),
-    check("metrics", vHealth, {
-      outcome: vHealth.warnedNoNodeModules ? "partial" : "ok",
-      hotspots: (vHealth.findings || []).length,
-      worstCognitive: vHealth.maxCognitive ?? null, worstCyclomatic: vHealth.maxCyclomatic ?? null,
-      inScope: Boolean(vHealth.scoped),
-    }),
-    check("audit", vAudit, {
-      outcome: "ok", new: vAudit.introduced || 0, deadCode: vAudit.deadCode ?? null,
-      complexity: vAudit.complexity ?? null, duplicates: vAudit.duplication ?? null,
-    }),
-    vTsc.skipped ? { name: "typecheck", outcome: "skipped", reason: vTsc.skipped }
-      : check("typecheck", vTsc, {
-        outcome: tscOutcome, issues: vTsc.errors || 0, issuesTotal: vTsc.errorsTotal ?? null,
-        unresolvedImports: vTsc.unresolvedImports || 0, strictGaps: vTsc.strictGaps ?? null,
-      }),
-    ...(state.args.reactDoctor ? [check("deep", vDeep, { outcome: "ok", findings: (vDeep.items || []).length, fix: vDeep.introduced || 0, existing: vDeep.preExisting || 0 })] : []),
-  ];
-
-  const toolFailed = checks.some((c) => c.outcome === "failed")
-    || (state.args.gateTsc && (vTsc.errors || 0) > 0);
-  const coveragePartial = checks.some((c) => c.outcome === "partial")
-    || (vTsc.errors || 0) > 0 && !state.args.gateTsc;
-  const hotFix = wholeRepo && hotspots.length > 0;
-  const status = toolFailed || fix.length || hotFix ? "fix" : existing.length || coveragePartial ? "attention" : "clean";
-
-  const scopeOut = scope
-    ? { kind: scope.kind, label: scope.label, files: scope.files }
-    : { kind: "repo", label: "whole repo", files: state.sources };
-  const notes = [scope && scope.note, state.effectSkip].filter((n): n is string => Boolean(n));
-  if (state.args.typeAware && vLint.typeAware && vLint.typeAware !== "on" && vLint.typeAware !== "off") notes.push(`type-aware rules ${vLint.typeAware}`);
-
-  const report = {
-    skill: "react-maintainable-code",
-    repo: state.root,
-    scope: scopeOut,
-    hasNodeModules: info.hasNodeModules,
-    status,
-    exitCode: status === "fix" ? 1 : 0,
-    counts: { fix: fix.length, existing: existing.length, hotspots: hotspots.length },
-    fix, existing, hotspots, checks, notes,
-    config: { lint: state.oxlintConfig, metrics: state.fallowConfig },
-  };
-
-  if (state.args.json) { console.log(JSON.stringify(report, null, 2)); process.exit(status === "fix" ? 1 : 0); }
-
-  // ---- text ---------------------------------------------------------------
+function renderTextReport(input: {
+  scope: Scope | null; wholeRepo: boolean; info: Info; fix: PubFinding[]; existing: PubFinding[];
+  hotspots: Hotspot[]; checks: Check[]; notes: string[]; status: Status; hotFix: boolean; coveragePartial: boolean;
+}): void {
   const secs = (ms: number | null | undefined): string => ((ms || 0) / 1000).toFixed(1) + "s";
   const itemLine = (it: PubFinding): string => {
     const tag = it.guideline ? it.guideline : it.origin;
     const rel = it.rule || it.kind || "issue";
-    const loc = it.file ? `${it.file}${it.line ? ":" + it.line : ""}` : "";
-    const lines = [`  ${tag.padEnd(7)} ${rel.padEnd(26)} ${loc}`.trimEnd()];
+    const loc = it.file ? it.file + (it.line ? ":" + it.line : "") : "";
+    const lines = [("  " + tag.padEnd(7) + " " + rel.padEnd(26) + " " + loc).trimEnd()];
     const detail = [it.message, it.help].filter(Boolean).join(" — ");
-    if (detail) lines.push(`          ${detail}`);
+    if (detail) lines.push("          " + detail);
     return lines.join("\n");
   };
   const checkLine = (c: Check): string => {
     const name = c.name.padEnd(10);
-    if (c.outcome === "skipped") return `  ${name} skipped       ${c.reason}`;
-    if (c.outcome === "failed") return `  ${name} failed        ${c.reason}`;
+    if (c.outcome === "skipped") return "  " + name + " skipped       " + c.reason;
+    if (c.outcome === "failed") return "  " + name + " failed        " + c.reason;
     const ms = secs(c.ms).padStart(6);
     let info = "";
-    if (c.name === "lint") info = `${c.findings} ${c.findings === 1 ? "finding" : "findings"} (${c.fix} fix, ${c.existing} existing) / ${c.files} file${c.files === 1 ? "" : "s"}`;
-    else if (c.name === "metrics") info = c.hotspots ? `${c.hotspots} hotspot${c.hotspots === 1 ? "" : "s"}${c.inScope ? " in scope" : ""}, worst cognitive ${c.worstCognitive ?? "-"}` : "no hotspots";
-    else if (c.name === "audit") info = `${c.new} new, ${c.deadCode} dead-code, ${c.complexity} complexity, ${c.duplicates} duplicate groups`;
-    else if (c.name === "deep") info = `${c.findings} findings (${c.fix} fix, ${c.existing} existing)`;
-    else if (c.name === "typecheck") {
-      info = c.outcome === "issues" ? `${c.issues} issue${c.issues === 1 ? "" : "s"}${c.issuesTotal != null && c.issuesTotal !== c.issues ? ` of ${c.issuesTotal} repo-wide` : ""}`
-        : c.outcome === "partial" ? "type-check incomplete"
-          : "clean";
-      if (c.unresolvedImports) info += `, ${c.unresolvedImports} unresolved imports`;
-      if (c.strictGaps) info += `, ${c.strictGaps} strict gaps`;
-    } else info = c.outcome;
-    return `  ${name} ${c.outcome.padEnd(8)} ${ms}  ${info}`;
+    if (c.name === "lint") info = c.findings + " " + (c.findings === 1 ? "finding" : "findings") + " (" + c.fix + " fix, " + c.existing + " existing) / " + c.files + " file" + (c.files === 1 ? "" : "s");
+    else if (c.name === "metrics") info = c.hotspots ? c.hotspots + " hotspot" + (c.hotspots === 1 ? "" : "s") + (c.inScope ? " in scope" : "") + ", worst cognitive " + (c.worstCognitive ?? "-") : "no hotspots";
+    else if (c.name === "audit") info = c.new + " new, " + c.deadCode + " dead-code, " + c.complexity + " complexity, " + c.duplicates + " duplicate groups";
+    else if (c.name === "deep") info = c.findings + " findings (" + c.fix + " fix, " + c.existing + " existing)";
+    else if (c.name === "typecheck") info = typecheckInfo(c);
+    else info = c.outcome;
+    return "  " + name + " " + c.outcome.padEnd(8) + " " + ms + "  " + info;
   };
-
-  console.log("react-maintainable-code");
-  console.log("");
-  console.log(`repo    ${state.root}`);
-  console.log(`scope   ${scope ? scope.label : "whole repo"}`);
-  console.log(`deps    node_modules ${info.hasNodeModules ? "present" : "absent"}`);
-  for (const n of notes) console.log(`note    ${n}`);
-  console.log("");
-  const LIMIT = 12;
   const section = (title: string, list: PubFinding[]): void => {
     if (!list.length) return;
-    console.log(`${title} (${list.length})`);
-    for (const it of list.slice(0, LIMIT)) console.log(itemLine(it));
-    if (list.length > LIMIT) console.log(`  … and ${list.length - LIMIT} more (use --json for the full list)`);
+    console.log(title + " (" + list.length + ")");
+    for (const it of list.slice(0, 12)) console.log(itemLine(it));
+    if (list.length > 12) console.log("  … and " + (list.length - 12) + " more (use --json for the full list)");
     console.log("");
   };
+  const { scope, wholeRepo, info, fix, existing, hotspots, checks, notes, status, hotFix, coveragePartial } = input;
+  console.log("react-maintainable-code");
+  console.log("");
+  console.log("repo    " + state.root);
+  console.log("scope   " + (scope ? scope.label : "whole repo"));
+  console.log("deps    node_modules " + (info.hasNodeModules ? "present" : "absent"));
+  for (const n of notes) console.log("note    " + n);
+  console.log("");
   section("FIX", fix);
   section("EXISTING", existing);
   if (hotspots.length) {
-    console.log(`HOTSPOTS${wholeRepo ? "" : " (in scope)"}`);
-    for (const h of hotspots) console.log(`  cognitive ${String(h.cognitive).padStart(3)}  cyclomatic ${String(h.cyclomatic).padStart(3)}  ${h.function}  ${h.file}:${h.line}`);
+    console.log("HOTSPOTS" + (wholeRepo ? "" : " (in scope)"));
+    for (const h of hotspots) console.log("  cognitive " + String(h.cognitive).padStart(3) + "  cyclomatic " + String(h.cyclomatic).padStart(3) + "  " + h.function + "  " + h.file + ":" + h.line);
     console.log("");
   }
   console.log("CHECKS");
   for (const c of checks) console.log(checkLine(c));
   console.log("");
-  const parts = [];
-  if (fix.length) parts.push(`${fix.length} to fix`);
-  if (existing.length) parts.push(`${existing.length} existing`);
-  if (hotFix) parts.push(`${hotspots.length} hotspot${hotspots.length === 1 ? "" : "s"}`);
+  const parts: string[] = [];
+  if (fix.length) parts.push(fix.length + " to fix");
+  if (existing.length) parts.push(existing.length + " existing");
+  if (hotFix) parts.push(hotspots.length + " hotspot" + (hotspots.length === 1 ? "" : "s"));
   if (coveragePartial) parts.push("coverage partial");
-  console.log(`RESULT  ${status}${parts.length ? "  (" + parts.join(", ") + ")" : ""}`);
+  console.log("RESULT  " + status + (parts.length ? "  (" + parts.join(", ") + ")" : ""));
+}
+
+function loadLintConfig(): string | null {
+  const candidates = [process.env.MAINTAIN_LINTRC, resolve(fileURLToPath(new URL(".", import.meta.url)), "../references/lint.json")].filter((p): p is string => Boolean(p));
+  return candidates.find((p) => existsSync(p)) ?? null;
+}
+
+function prepareEffectConfig(): void {
+  if (!state.args.effectRules || !state.oxlintConfig) return;
+  const pluginCandidates = [
+    join(state.root, "node_modules", "eslint-plugin-react-you-might-not-need-an-effect", "dist", "index.mjs"),
+    join(homedir(), ".cache", "maintainable-code", "plugins", "node_modules", "eslint-plugin-react-you-might-not-need-an-effect", "dist", "index.mjs"),
+  ];
+  const pluginPath = pluginCandidates.find((p) => existsSync(p));
+  if (!pluginPath) {
+    state.effectSkip = "react-you-might-not-need-an-effect not installed (repo node_modules or ~/.cache/maintainable-code/plugins)";
+    return;
+  }
+  let dir: string | null = null;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(state.oxlintConfig, "utf8"));
+    if (!isRecord(parsed)) throw new Error("lint config is not a JSON object");
+    const merged: LintConfig = { ...parsed, jsPlugins: [pluginPath] };
+    const rules = isRecord(parsed.rules) ? parsed.rules : {};
+    merged.rules = {
+      ...rules,
+      "react-you-might-not-need-an-effect/no-derived-state": "error",
+      "react-you-might-not-need-an-effect/no-chain-state-updates": "error",
+      "react-you-might-not-need-an-effect/no-event-handler": "error",
+      "react-you-might-not-need-an-effect/no-adjust-state-on-prop-change": "error",
+      "react-you-might-not-need-an-effect/no-reset-all-state-on-prop-change": "error",
+      "react-you-might-not-need-an-effect/no-pass-live-state-to-parent": "error",
+      "react-you-might-not-need-an-effect/no-pass-data-to-parent": "error",
+      "react-you-might-not-need-an-effect/no-external-store-subscription": "error",
+      "react-you-might-not-need-an-effect/no-initialize-state": "error",
+    };
+    dir = mkdtempSync(join(tmpdir(), "react-skill-"));
+    const tmp = join(dir, "lint.json");
+    writeFileSync(tmp, JSON.stringify(merged));
+    state.effectConfig = tmp;
+    state.effectTempDir = dir;
+  } catch (cause) {
+    if (dir) removeDir(dir);
+    state.effectSkip = "failed to prepare effect rules config: " + errorMessage(cause);
+  }
+}
+
+function scopePatch(scope: Scope | null): string | null {
+  return scope && "patch" in scope ? scope.patch : null;
+}
+
+function selectedFiles(scope: Scope | null): string[] | null {
+  return scope && scope.files.length ? scope.files : null;
+}
+
+function exitEmptyScope(scope: Scope): never {
+  const report = {
+    skill: "react-maintainable-code", repo: state.root,
+    scope: { kind: scope.kind, label: scope.label, files: [] },
+    status: "clean", exitCode: 0, counts: { fix: 0, existing: 0, hotspots: 0 },
+    fix: [], existing: [], hotspots: [], checks: [], notes: ["no changed files in scope"],
+  };
+  if (state.args.json) { console.log(JSON.stringify(report, null, 2)); process.exit(0); }
+  console.log("react-maintainable-code");
+  console.log("");
+  console.log("repo    " + state.root);
+  console.log("scope   " + scope.label);
+  console.log("");
+  console.log("no changed files in scope");
+  console.log("");
+  console.log("RESULT  clean");
+  process.exit(0);
+}
+
+function computeStatus(input: { checks: Check[]; tsc: TscResult; fix: PubFinding[]; existing: PubFinding[]; hotspots: Hotspot[]; wholeRepo: boolean }): { status: Status; coveragePartial: boolean; hotFix: boolean } {
+  const { checks, tsc: vTsc, fix, existing, hotspots, wholeRepo } = input;
+  const toolFailed = checks.some((c) => c.outcome === "failed") || (state.args.gateTsc && (vTsc.errors || 0) > 0);
+  const coveragePartial = checks.some((c) => c.outcome === "partial") || ((vTsc.errors || 0) > 0 && !state.args.gateTsc);
+  const hotFix = wholeRepo && hotspots.length > 0;
+  const status: Status = toolFailed || fix.length || hotFix ? "fix" : existing.length || coveragePartial ? "attention" : "clean";
+  return { status, coveragePartial, hotFix };
+}
+
+function collectNotes(scope: Scope | null, vLint: OxlintResult): string[] {
+  const notes = [scope && "note" in scope ? scope.note : null, state.effectSkip ?? null].filter((n): n is string => Boolean(n));
+  if (state.args.typeAware && vLint.typeAware && vLint.typeAware !== "on" && vLint.typeAware !== "off") notes.push("type-aware rules " + vLint.typeAware);
+  return notes;
+}
+
+function loadMetricConfig(): string | null {
+  const candidates = [process.env.MAINTAIN_METRICSRC, resolve(fileURLToPath(new URL(".", import.meta.url)), "../references/metrics.json")].filter((p): p is string => Boolean(p));
+  return candidates.find((p) => existsSync(p)) ?? null;
+}
+
+function main(): void {
+  state.args = parseArgs(process.argv.slice(2));
+  state.root = state.args.root;
+  state.oxlintConfig = loadLintConfig();
+  prepareEffectConfig();
+  state.fallowConfig = loadMetricConfig();
+  const info = projectInfo(state.root);
+  const scope = resolveScope(info);
+  state.scope = scope;
+  state.diff = parseDiff(scopePatch(scope));
+  if (scope?.kind === "error") { console.error("scope error: " + scope.label); process.exit(2); }
+  if (scope && scope.kind !== "none" && scope.files.length === 0) exitEmptyScope(scope);
+  const files = selectedFiles(scope);
+  state.sources = collectSources(state.root);
+  const fallowDir = join(state.root, ".fallow");
+  const hadFallowDir = existsSync(fallowDir);
+  const vLint = stepOxlint(files);
+  if (state.effectTempDir) { removeDir(state.effectTempDir); state.effectTempDir = null; state.effectConfig = null; }
+  const vHealth = stepFallow();
+  const vAudit = stepFallowAudit(info);
+  const vTsc = stepTsc(info);
+  const vDeep: DeepResult = state.args.reactDoctor ? stepReactDoctor() : { tool: "deep" };
+  if (!hadFallowDir) removeDir(fallowDir);
+  state.doctorItems = vDeep.items ?? [];
+  const wholeRepo = !scope;
+  const doctorFix = state.doctorItems.filter((i) => i.introduced);
+  const doctorExisting = state.doctorItems.filter((i) => !i.introduced);
+  const fix = dedupeFindings([...(vLint.items ?? []).filter((i) => i.introduced), ...(vAudit.newItems ?? []), ...doctorFix].map(pubFinding));
+  const existing = dedupeFindings([...(vLint.items ?? []).filter((i) => !i.introduced), ...(vAudit.existingItems ?? []), ...doctorExisting].map(pubFinding));
+  const hotspots: Hotspot[] = (vHealth.findings ?? []).map((f) => ({
+    function: f.fn, file: relPath(f.file), line: f.line, cognitive: f.cognitive, cyclomatic: f.cyclomatic, lines: f.lines,
+  }));
+  const checks = buildChecks({ lint: vLint, health: vHealth, audit: vAudit, tsc: vTsc, deep: vDeep, includeDeep: state.args.reactDoctor });
+  const { status, coveragePartial, hotFix } = computeStatus({ checks, tsc: vTsc, fix, existing, hotspots, wholeRepo });
+  const scopeOut = scope ? { kind: scope.kind, label: scope.label, files: scope.files } : { kind: "repo", label: "whole repo", files: state.sources };
+  const notes = collectNotes(scope, vLint);
+  const report = {
+    skill: "react-maintainable-code", repo: state.root, scope: scopeOut, hasNodeModules: info.hasNodeModules,
+    status, exitCode: status === "fix" ? 1 : 0,
+    counts: { fix: fix.length, existing: existing.length, hotspots: hotspots.length },
+    fix, existing, hotspots, checks, notes,
+    config: { lint: state.oxlintConfig, metrics: state.fallowConfig },
+  };
+  if (state.args.json) { console.log(JSON.stringify(report, null, 2)); process.exit(status === "fix" ? 1 : 0); }
+  renderTextReport({ scope, wholeRepo, info, fix, existing, hotspots, checks, notes, status, hotFix, coveragePartial });
   process.exit(status === "fix" ? 1 : 0);
 }
 
-main();
+function isDirectRun(): boolean {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectRun()) main();
