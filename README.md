@@ -10,7 +10,7 @@ Built for any agent supporting the [Agent Skills](https://agentskills.io) format
 |---|---|---|---|
 | [`typescript-maintainable-code`](skills/typescript-maintainable-code/SKILL.md) | TypeScript (`.ts`, `.tsx`), framework-agnostic | 30 guidelines | `lint`, `metrics`, `audit`, `typecheck` |
 | [`react-maintainable-code`](skills/react-maintainable-code/SKILL.md) | React 19+ (`.tsx`, `.jsx`), hooks, context, state, server/client boundaries | 13 rules | `lint`, `metrics`, `audit`, `typecheck`, optional `--effect-rules` / `--react-doctor` |
-| [`css-maintainable-code`](skills/css-maintainable-code/SKILL.md) | CSS, CSS modules, CSS-in-JS, design tokens | 12 rules | `styles` (health, token drift, dead CSS, broken references, duplicate blocks, selector complexity) |
+| [`css-maintainable-code`](skills/css-maintainable-code/SKILL.md) | CSS, CSS modules, CSS-in-JS, design tokens, selector discipline, naming and ownership | 14 rules | `styles` (health, token drift, dead CSS, broken references, duplicate blocks, selector complexity) |
 | [`tailwind-maintainable-code`](skills/tailwind-maintainable-code/SKILL.md) | Tailwind v4 utility classes in TSX/JSX, `@theme`/`@apply` CSS, class helpers | 11 rules | `tailwind` (class validation; needs Tailwind v4 and its analyzer installed) |
 | [`vitest-maintainable-code`](skills/vitest-maintainable-code/SKILL.md) | Vitest test files (`*.test.*`, `*.spec.*`, `__tests__/`) | 10 rules | `lint`, `typecheck` |
 
