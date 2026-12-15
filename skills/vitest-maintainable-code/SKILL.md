@@ -108,6 +108,9 @@ Good:
 it("formats USD prices", () => { /* … */ });
 ```
 
+Structure each test as Arrange–Act–Assert. Prefer DAMP (descriptive and meaningful phrases) over DRY in
+tests: duplication is fine when it keeps a test readable on its own. One assertion concept per test.
+
 ### V4. Avoid branching that changes which assertions run
 
 Use `test.each` / `test.for` for tables instead of `if` around `expect`. Conditional setup is fine.
@@ -185,6 +188,9 @@ it("emails the invoice", async () => {
 });
 ```
 
+Preference order: real implementation → fake (in-memory) → stub (canned data) → mock (interaction).
+Reserve mocks for dependencies that are slow, non-deterministic or have side effects you can't control.
+
 ### V8. Snapshots small and intentional
 
 No large or interpolated snapshots; prefer explicit assertions on the fields that matter.
@@ -221,6 +227,8 @@ beforeEach(() => vi.useRealTimers());
 afterEach(() => vi.restoreAllMocks());
 ```
 
+Each test must pass alone and in any order; restore globals and timers in paired hooks.
+
 ### V10. `vi`, not `jest`; await async assertions; run without watch
 
 Use the Vitest API, hoist `vi.mock` to the top, `await` every `.resolves`/`.rejects`, and always run
@@ -240,11 +248,43 @@ await expect(load(id)).resolves.toEqual(user);
 vi.spyOn(repo, "get");
 ```
 
-## Review checklist
+## Common rationalizations
 
-Run the loop first, then read the changed tests: is each test testing behaviour not internals; do edge
-cases exist (empty/null/undefined/failure); are names short and behaviour-focused; is mocking limited to
-seams with restore; are fixtures isolated; are async assertions awaited; are snapshots intentional?
+| Rationalization | Reality |
+|---|---|
+| "It's just a test, internals are fine" | Tests coupled to internals break on refactors even when behaviour is unchanged. Assert observable outcomes. |
+| "The test passes, that's enough" | A test that cannot fail (no assertion, conditional expect, `.only`) proves nothing. |
+| "I'll mock everything to keep it fast" | Over-mocking tests the mock; prefer real → fake → stub → mock, and mock only at slow or non-deterministic seams. |
+| "The snapshot is quick" | Large snapshots are unreviewed and break on every markup tweak; assert the fields that matter. |
+| "A shared fixture saves setup" | Shared mutable state makes tests order-dependent; build per test with factories. |
+| "Conditional expects handle branches" | A branch inside a test doubles paths; use `test.each` or separate tests. |
+
+## Red flags
+
+- `.only`, `.skip`, `test.todo` or commented-out tests committed.
+- Tests with no expectations, or `expect` inside conditionals or loops.
+- Mocks of the unit under test or its internal calls; everything mocked "for speed".
+- Large or inline snapshots; assertions on private fields or method-call sequences.
+- Shared module-level mutable data, unrestored fake timers or globals.
+- Un-awaited `.resolves`/`.rejects`, `jest.*` calls, watch-mode commands.
+- Vague names ("works", "handles errors") or duplicate titles.
+
+## Verification
+
+Run the loop first, then read the changed tests.
+
+- [ ] Ran `node <this-skill>/scripts/maintain.mjs` for the change scope; every `FIX` item is resolved or justified.
+- [ ] Checked all 10 rules, including judgement items v1 (behaviour vs internals), v2 (edge cases), v3 (names), v7 (mock boundaries).
+- [ ] Each test is Arrange–Act–Assert, names one behaviour, and has one assertion concept; duplication that keeps tests readable is kept.
+- [ ] Edge cases (empty/null/undefined/failure) are explicit; conditionals use `test.each` or separate tests.
+- [ ] Mocks sit at seams with real > fake > stub > mock preference; restore/clear/reset semantics are correct; fixtures are isolated and pass alone and in any order.
+- [ ] Async assertions are awaited; snapshots are small; tests fail on a real regression (mutate one condition to confirm).
+- [ ] Ran `vitest run` (never watch mode) for the suite; if the loop or runner could not run, said which checks were skipped.
+- [ ] Structural findings name the move (extract factory, replace shared state, collapse conditional test), not just the smell.
+
+## See also
+
+Non-test typing and module rules: `typescript-maintainable-code` skill. Component tests: `react-maintainable-code` skill.
 
 ## Sources
 

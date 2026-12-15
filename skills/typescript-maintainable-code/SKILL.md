@@ -634,14 +634,42 @@ it.
 `erasableSyntaxOnly` bans `enum`, value namespaces and parameter properties — drop it if the repo
 still uses them, and prefer rule 2's `as const` form.
 
-## Review checklist
+## Common rationalizations
+
+| Rationalization | Reality |
+|---|---|
+| "It's typed, so it must be safe" | A cast (`as`, `!`) or unchecked `unknown` turns the check off exactly at the untrusted boundary. Parse instead. |
+| "It works for the input I tested" | Unchecked input is a future runtime error; narrow with a guard and handle the failure path. |
+| "The helper is only used twice" | Forward-only wrappers and copies multiply; one generic function or the standard library replaces them. |
+| "I'll remove the old path after the migration" | Dead code confuses readers and agents; delete it now or keep one explicit shim with a removal condition. |
+| "The branch chain is unavoidable" | Long `if`/`switch` chains over one union usually mean a missing lookup or an implicit type boundary. |
+| "The types are the documentation" | Types state shape, not intent; name the domain concept and comment only what the type cannot say. |
+
+## Red flags
+
+- `any`, `as`, non-null `!` or a new `@ts-expect-error` without a guard or comment.
+- Branch chains testing the same union/flag shape without a lookup or exhaustive `switch`.
+- An `async` wrapper that only returns a promise; `await` in a loop over independent work.
+- Swallowed `catch` blocks, thrown non-`Error` values, or lost `cause`.
+- Concrete copies of a helper instead of one generic function.
+- Optional fields that let callers construct invalid states.
+- Newly exported functions/modules with no callers in the change.
+
+## Verification
 
 Run the loop first, then read the diff — the loop cannot see most of these.
 
-In order, for each diff: did anything widen a type (`any`, `as`, `!`, unchecked `unknown`, string
-where a union exists); are illegal states representable; does the new branch belong in that
-function; are promises awaited and errors preserved; could a standard-library call delete the new
-code; do test names describe behaviour?
+- [ ] Ran `node <this-skill>/scripts/maintain.mjs` for the change scope; every `FIX` item is resolved or justified, and `EXISTING` is mentioned only in touched code.
+- [ ] Checked all 30 rules, including the 14 with no mechanical check (2, 3, 4, 8, 9, 15, 17, 19, 20, 22, 25, 27, 28, 29).
+- [ ] No widened types (`any`, `as`, `!`, unchecked `unknown`, string where a union exists); illegal states are not representable.
+- [ ] Promises are awaited or accounted for, errors are preserved with `cause`, and independent work runs in parallel.
+- [ ] A standard-library call or one generic function replaced avoidable hand-rolled code; no forward-only wrapper or dead export was added.
+- [ ] Structural findings name the move (extract helper, make the type boundary explicit, collapse duplicate branches), not just the smell.
+- [ ] If the loop could not run, said which checks were skipped and why; no check was reported as passing without running.
+
+## See also
+
+React components and hooks: `react-maintainable-code` skill. Styles and tokens: `css-maintainable-code` and `tailwind-maintainable-code` skills. Test files: `vitest-maintainable-code` skill.
 
 Sources: TypeScript 6/7 release notes and tsconfig reference, Google's TS style guide, ts.dev, the
 strict type-checked rule preset, the cognitive-complexity literature, and Boundary's `baml-core`

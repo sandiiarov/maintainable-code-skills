@@ -245,11 +245,43 @@ Good:
 .tooltip { position: absolute; inset-block-start: var(--spacing-10); inset-inline-start: var(--spacing-3); z-index: var(--z-tooltip); }
 ```
 
-## Review checklist
+## Common rationalizations
 
-Run the loop first, then read the diff against the rules it cannot check: is every value a token (or a
-documented exception); logical properties; fluid sizing via `clamp()`; specificity low, `!important`
-absent; hover/active/focus/reduced-motion states; responsive via container queries.
+| Rationalization | Reality |
+|---|---|
+| "It's one hex value, tokens are overkill" | One-off values are how the sixth shade of blue appears; add the token or document the exception in the same change. |
+| "`!important` fixes it" | It moves the specificity war to the next selector; fix layers, `:where()` or the selector. |
+| "The class might be used somewhere" | Unreferenced classes, tokens and keyframes are dead weight; confirm with route/state coverage, then delete. |
+| "Hover works fine on my desktop" | Touch devices stick hover states; guard with `@media (hover: hover)` and give `:active`. |
+| "I'll remove the outline to clean up focus" | That breaks keyboard accessibility; replace it with a visible `:focus-visible` ring. |
+| "Three breakpoints for one font size is normal" | Use one `clamp()` token; breakpoint ladders drift and multiply. |
+
+## Red flags
+
+- Hardcoded colours, spacing, radii, shadows or z-index (especially 9999) outside tokens.
+- `!important`, id selectors, deep descendant chains, nested overrides.
+- `outline: none` or `:focus` without a `:focus-visible` replacement.
+- `transition: all`, `ease-in`, or motion outside `prefers-reduced-motion`.
+- Orphan classes, unused `@theme` tokens or `@keyframes`; duplicate declaration blocks.
+- `overflow: hidden` used only for clipping; pixel-perfect `top/left` positioning for flow.
+- Unguarded `:hover` rules; colour as the only state indicator.
+
+## Verification
+
+Run the loop first, then read the diff against the rules it cannot check.
+
+- [ ] Ran `node <this-skill>/scripts/maintain.mjs` for the change scope; every `FIX` item is resolved or justified.
+- [ ] Checked all 12 rules, including the judgement items with no mechanical check (c2, c3, c8, c9, c10, c11, c12).
+- [ ] Every value is a token or a documented exception; logical properties used; fluid sizing via one `clamp()` token.
+- [ ] Specificity is low, no `!important` or ids; duplicate blocks share a token or class.
+- [ ] Hover/active/focus/reduced-motion states are covered; contrast validated for new `oklch()`/`color-mix()` values.
+- [ ] Dead styles removed only after checking route/state/external consumers.
+- [ ] Structural findings name the move (extract token, add layer, replace class, collapse breakpoint ladder), not just the smell.
+
+## See also
+
+Tailwind utilities and `@theme` usage in TSX: `tailwind-maintainable-code` skill. Component markup and
+state: `react-maintainable-code` skill.
 
 ## Sources
 

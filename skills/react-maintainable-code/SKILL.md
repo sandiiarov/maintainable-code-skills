@@ -117,6 +117,11 @@ type State =
   | { status: "failed"; error: Error };
 ```
 
+Place state in the smallest home that works: local `useState` → lifted to the closest common parent
+(2–3 siblings) → URL search params for filters/pagination/shareable views → context for read-heavy,
+write-rare values (theme, auth, locale) → server cache for remote data → global store only for
+client state shared app-wide. Don't drill props through more than three levels.
+
 ### R4. Props are a union of variants, not a pile of optional flags
 
 A required discriminant lets callers pass only valid combinations and lets the body switch once.
@@ -134,6 +139,9 @@ type ButtonProps =
   | { variant: "primary"; size?: "sm" | "lg" }
   | { variant: "danger"; onConfirm: () => void };
 ```
+
+For layout or body variations prefer composition (`children`, slots, compound subcomponents) over
+adding configuration props; keep unions for closed behavioural variants.
 
 ### R5. Keys come from identity, never the array index
 
@@ -267,6 +275,9 @@ function Page() {
 }
 ```
 
+Use skeletons (not spinners) for content regions with `aria-busy`/`role="status"`; optimistic updates
+must restore the previous state on error.
+
 ### R11. Refs are imperative escape hatches, not state
 
 Never read/write `ref.current` during render, never pass refs where props belong.
@@ -310,6 +321,9 @@ Good:
 <img src="/logo.png" alt="Acme" />
 ```
 
+Follow the WAI-ARIA APG pattern for menus, dialogs, tabs, listboxes and comboboxes; move focus when
+content changes and never rely on colour alone to convey state.
+
 ### R13. Respect the server/client boundary
 
 `"use client"` / `"use server"` are the first statement; no server-only exports from client files; no
@@ -340,11 +354,44 @@ React 19 + TypeScript strict; run the compiler over new components where availab
 `"use client"` at the smallest interactive leaf. Don't rely on `forwardRef` for new components (ref is a
 prop now) unless the library must support older React.
 
-## Review checklist
+## Common rationalizations
 
-Run the loop first, then read the diff against rules the loop cannot check: is any state derived or
-duplicated; is each effect synchronising an external system; do props encode a valid variant; do keys
-come from ids; is the component doing one job; did a client boundary swallow server data?
+| Rationalization | Reality |
+|---|---|
+| "It's just derived state, an effect is simpler" | Derived state in an effect is a second source of truth plus a render pass; compute during render. |
+| "The compiler memoises it" | The compiler cannot fix impure renders, mutations or broken keys; follow the rules first. |
+| "The flag combinations are fine in practice" | Boolean prop piles and flag state admit impossible modes; encode the valid variants. |
+| "Index keys are fine, the list is static" | "Static" lists get sorted or filtered; keys from identity prevent state hopping. |
+| "As long as it renders, a clickable div is fine" | Keyboard and screen-reader users get no control; use `<button>` and labels. |
+| "I'll put 'use client' at the page level" | That drags the tree into the client bundle; put it at the smallest interactive leaf. |
+
+## Red flags
+
+- `useEffect` that only calls `setState` from props or other state.
+- Separate `useState` booleans encoding one lifecycle that should be a union.
+- `key={index}` or a list without keys; props mutated during render.
+- `memo`/`useMemo`/`useCallback` sprinkled without a measurement; manual memoisation broken by unstable deps.
+- A component that fetches, transforms and renders several concerns with no named extracted piece.
+- Clickable `<div>`/`<span>`, unlabelled icons or inputs, missing `alt`, no focus path.
+- `"use client"` at a route/page root, server-only exports in a client file, or a whole dataset passed to a client leaf.
+
+## Verification
+
+Run the loop first, then read the diff against rules the loop cannot check.
+
+- [ ] Ran the scope loop; every `FIX` item is resolved or justified, and `EXISTING` is mentioned only in touched code.
+- [ ] Checked all 13 rules, including the judgement items with no mechanical check (r2, r3, r4, r7, r12).
+- [ ] State is derived during render or lives in the smallest suitable home; props and state are valid variants; keys come from identity.
+- [ ] Effects only synchronise with an external system and clean up; refs are not read/written during render.
+- [ ] Loading, empty, error and success states are explicit; keyboard, focus, labels and alt text are present (WAI-ARIA APG for composite widgets).
+- [ ] Client boundaries sit at the smallest interactive leaf; only minimal serialisable props cross them.
+- [ ] Structural findings name the move (split component, extract hook, replace flags with a union, move boundary), not just the smell.
+
+## See also
+
+Typing, errors and module rules outside React: `typescript-maintainable-code` skill. Tokens and
+styles: `css-maintainable-code` and `tailwind-maintainable-code` skills. Test files:
+`vitest-maintainable-code` skill.
 
 ## Sources
 

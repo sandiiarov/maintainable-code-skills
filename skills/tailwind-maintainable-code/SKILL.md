@@ -224,12 +224,42 @@ Good:
 <div className="ms-4 me-2 my-4 size-4" />
 ```
 
-## Review checklist
+## Common rationalizations
 
-Run the loop first, then read the diff against the rules it cannot check: Tailwind classes complete and
-static, not built from fragments; `@apply` limited to documented exceptions; conditional classes via
-`cn()`/`cva`; no inline `style=` for static values; components use container queries; theme scale used
-before arbitrary values.
+| Rationalization | Reality |
+|---|---|
+| "`w-[13px]` is just one value" | Arbitrary values bypass the theme; use the scale or add a token to `@theme`. |
+| "Building the class name dynamically is shorter" | Tailwind scans source as plain text; fragments emit no CSS. Map complete class strings. |
+| "`@apply` keeps styles reusable" | A component, variant or `@utility` is reusable; `@apply` couples CSS to utility internals. |
+| "`!text-red-500` is the quick fix" | It hides a cascade problem; fix the source or use a token. |
+| "The inline style is dynamic" | Static one-offs belong in utilities; inline styles are only for runtime values. |
+| "The analyzer didn't flag it, so the class works" | The analyzer needs installed Tailwind v4 and its plugin; if it skipped, the result is `attention`, not proof. |
+
+## Red flags
+
+- Arbitrary value brackets repeated across components; hardcoded colours or hex values in classes.
+- Template-literal or string-concatenated class names; class maps built from fragments.
+- Long class strings (more than ~15 classes) or hand-sorted class order.
+- `@apply` blocks in component CSS; inline `style=` for static values.
+- `!` important utilities, unknown/conflicting/deprecated classes.
+- Viewport breakpoints inside a component reused in narrow containers.
+- `dark:bg-[#...]` second palette instead of tokens or `dark:` variants.
+
+## Verification
+
+Run the loop first, then read the diff against the rules it cannot check.
+
+- [ ] Ran `node <this-skill>/scripts/maintain.mjs` for the change scope; every `FIX` item is resolved or justified. A skipped check (`attention`) is reported as incomplete, not clean.
+- [ ] Checked all 11 rules, including the judgement items with no mechanical check (t3, t4, t8, t9).
+- [ ] Classes are complete static strings from the theme scale; arbitrary values are justified tokens added to `@theme`.
+- [ ] `@apply` limited to documented exceptions; conditional classes via `cn()`/`cva`; no static inline `style=`.
+- [ ] Components use container queries; theme tokens drive dark mode; no `!important` utilities; logical and shorthand utilities used.
+- [ ] Structural findings name the move (extract component/variant, add `@utility`, replace dynamic class map), not just the smell.
+
+## See also
+
+Plain CSS, tokens, specificity and states: `css-maintainable-code` skill. Component markup and
+state: `react-maintainable-code` skill.
 
 ## Sources
 

@@ -11,7 +11,7 @@
 //   node maintain.mjs --json               # machine-readable
 import { spawnSync } from "node:child_process";
 import { tmpdir, homedir } from "node:os";
-import { existsSync, readFileSync, readdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 
 const SKILL = "tailwind-maintainable-code";
@@ -222,13 +222,18 @@ function stepTailwind(info) {
   const cfg = JSON.parse(readFileSync(join(state.templateConfig), "utf8"));
   cfg.jsPlugins = [pluginPath];
   cfg.settings = { ...(cfg.settings || {}), tailwindcss: { ...(cfg.settings && cfg.settings.tailwindcss), entryPoint: join(state.root, entry) } };
-  const tmp = join(mkdtempSync(join(tmpdir(), "tailwind-skill-")), "tailwind-lint.json");
+  const tmpDir = mkdtempSync(join(tmpdir(), "tailwind-skill-"));
+  const tmp = join(tmpDir, "tailwind-lint.json");
   writeFileSync(tmp, JSON.stringify(cfg));
   let stdout = "", ms = 0, bad = 0, err = null;
-  for (let i = 0; i < targets.length; i += 300) {
-    const part = targets.slice(i, i + 300).map((f) => join(state.root, f));
-    const r = npx(OXLINT, ["-c", tmp, ...part]);
-    stdout += r.stdout; ms += r.ms; if (r.status > 1) bad = r.status; if (r.error) err = r.error;
+  try {
+    for (let i = 0; i < targets.length; i += 300) {
+      const part = targets.slice(i, i + 300).map((f) => join(state.root, f));
+      const r = npx(OXLINT, ["-c", tmp, ...part]);
+      stdout += r.stdout; ms += r.ms; if (r.status > 1) bad = r.status; if (r.error) err = r.error;
+    }
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
   }
   const items = [];
   const byRule = {};
